@@ -1,5 +1,5 @@
 """Prüft dev/play_upload.py gegen ein nachgebautes Google Play."""
-import json, os, subprocess, sys, tempfile
+import contextlib, io, json, os, subprocess, sys, tempfile
 sys.path.insert(0, os.path.dirname(__file__))
 import play_upload as p
 
@@ -27,6 +27,15 @@ def fake(method, url, token=None, data=None, ctype=""):
 
 
 p.call = fake
+echt = p.main
+
+
+def still(path):  # sonst zeigt GitHub die Testausgabe als Warnung an
+    with contextlib.redirect_stdout(io.StringIO()):
+        echt(path)
+
+
+p.main = still
 f = tempfile.NamedTemporaryFile(suffix=".aab"); f.write(b"x"); f.flush()
 
 
