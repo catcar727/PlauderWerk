@@ -19,6 +19,11 @@ Abgelegte Dateien liegen in Home Assistant unter `/share/PlauderWerk`: je Person
 Ein Netzlaufwerk wird in Home Assistant als Netzwerkspeicher (Verwendung „Share“) eingebunden und dann unter
 PlauderWerk Push, Konfigurieren, „Speicherort für Dateien“ ausgewählt.
 
+## Chat im eigenen Fenster
+`dashboard/chat-fenster.js` löst HA Chat am PC aus der Webseite: Der Knopf neben der Suche öffnet den Chat in einem eigenen
+Fenster ohne Seitenleiste und Kopfzeile. Über das Browsermenü lässt sich dieselbe Ansicht als App „PlauderWerk“ installieren.
+Eingebunden als Dashboard-Ressource (JavaScript-Modul), HA Chat selbst bleibt unverändert.
+
 ## Push
 Home Assistant schickt Firebase nur eine Zufallsnummer und die Nummer des Chats. Den Text holt die App
 danach mit der eigenen Anmeldung direkt aus Home Assistant. Schlüssel gehören nie in dieses Repo.
