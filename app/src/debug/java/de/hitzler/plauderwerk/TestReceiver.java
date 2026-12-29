@@ -9,13 +9,36 @@ import android.os.Bundle;
 import android.service.notification.StatusBarNotification;
 import android.util.Log;
 
+import java.io.File;
 import java.util.HashMap;
 import java.util.Map;
 
 /** Nur in der Testversion: ersetzt Firebase, das auf dem simulierten Handy fehlt. Aufruf über adb. */
 public class TestReceiver extends BroadcastReceiver {
+    private static Recorder rec;
+
+    /** Aufnehmen und Verkleinern ohne Oberfläche: rec=start oder stop, film=Datei im Zwischenspeicher. */
+    private static boolean media(Context c, Intent i) {
+        String r = i.getStringExtra("rec"), film = i.getStringExtra("film");
+        if (r != null) {
+            if (rec == null) rec = new Recorder(c, new Outbox(c), s -> { if (!s.contains("level:0,") || s.contains("ms:1")) Log.i("PWTEST", s); });
+            if (r.equals("start")) rec.start(); else rec.finish();
+        } else if (film != null) {
+            File in = new File(c.getCacheDir(), film);
+            new Video().shrink(c, in, new File(c.getCacheDir(), "klein.mp4"), p -> Log.i("PWTEST", "film " + p), f -> new Thread(() -> {
+                try {
+                    Video.dropLocation(f);
+                    boolean thumb = Video.thumb(f) != null;
+                    Log.i("PWTEST", "film fertig " + f.getName() + " vorschau " + thumb + " " + new Outbox(c).adopt(f, "Video.mp4", "video/mp4", null));
+                } catch (Exception e) { Log.e("PWTEST", "fehler", e); }
+            }).start());
+        } else return false;
+        return true;
+    }
+
     @Override
     public void onReceive(Context c, Intent i) {
+        if (media(c.getApplicationContext(), i)) return;
         PendingResult r = goAsync();
         Context app = c.getApplicationContext();
         new Thread(() -> {

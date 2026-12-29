@@ -37,6 +37,30 @@ final class Outbox {
         return new JSONObject(new String(java.nio.file.Files.readAllBytes(new File(dir, file(id).getName() + ".json").toPath()), "UTF-8"));
     }
 
+    /** Merkt sich Name und Art einer Datei im Ausgang. */
+    private JSONObject note(String id, String name, String mime, String thumb) throws Exception {
+        JSONObject o = new JSONObject().put("id", id).put("name", name).put("mime", mime).put("size", file(id).length());
+        try (OutputStream w = new FileOutputStream(new File(dir, file(id).getName() + ".json"))) { w.write(o.toString().getBytes("UTF-8")); }
+        return thumb == null ? o : o.put("thumb", thumb);
+    }
+
+    private static String small(Bitmap b) {
+        int m = Math.max(b.getWidth(), b.getHeight());
+        Bitmap t = m <= 360 ? b : Bitmap.createScaledBitmap(b, Math.max(1, b.getWidth() * 360 / m), Math.max(1, b.getHeight() * 360 / m), true);
+        ByteArrayOutputStream o = new ByteArrayOutputStream();
+        t.compress(Bitmap.CompressFormat.JPEG, 72, o);
+        return "data:image/jpeg;base64," + Base64.encodeToString(o.toByteArray(), Base64.NO_WRAP);
+    }
+
+    /** Übernimmt eine eigene Aufnahme. Die Datei wird verschoben. */
+    JSONObject adopt(File src, String name, String mime, Bitmap thumb) throws Exception {
+        if (src.length() > MAX) throw new IOException("Das Video ist zu groß. Nimm ein kürzeres auf.");
+        String id = "f" + UUID.randomUUID().toString().replace("-", "");
+        if (!src.renameTo(file(id))) throw new IOException("Die Aufnahme lässt sich nicht speichern.");
+        try { return note(id, name, mime, thumb == null ? null : small(thumb)); }
+        catch (Exception e) { drop(id); throw e; }
+    }
+
     /** Übernimmt eine Datei. Fotos werden verkleinert, Ort und Kameradaten fallen dabei weg. */
     JSONObject add(Uri u) throws Exception {
         String mime = c.getContentResolver().getType(u), name = "Datei";
@@ -60,11 +84,7 @@ final class Outbox {
                 try (OutputStream o = new FileOutputStream(f)) { b.compress(png ? Bitmap.CompressFormat.PNG : Bitmap.CompressFormat.JPEG, 86, o); }
                 mime = png ? "image/png" : "image/jpeg";
                 name = name.replaceFirst("\\.[^.]*$", "") + (png ? ".png" : ".jpg");
-                int m = Math.max(b.getWidth(), b.getHeight());
-                Bitmap t = m <= 360 ? b : Bitmap.createScaledBitmap(b, Math.max(1, b.getWidth() * 360 / m), Math.max(1, b.getHeight() * 360 / m), true);
-                ByteArrayOutputStream o = new ByteArrayOutputStream();
-                t.compress(Bitmap.CompressFormat.JPEG, 72, o);
-                thumb = "data:image/jpeg;base64," + Base64.encodeToString(o.toByteArray(), Base64.NO_WRAP);
+                thumb = small(b);
             } else try (InputStream in = c.getContentResolver().openInputStream(u); OutputStream o = new FileOutputStream(f)) {
                 if (in == null) throw new IOException("Die Datei lässt sich nicht öffnen.");
                 byte[] b = new byte[65536];
@@ -75,9 +95,7 @@ final class Outbox {
                     o.write(b, 0, n);
                 }
             }
-            JSONObject o = new JSONObject().put("id", id).put("name", name).put("mime", mime).put("size", f.length());
-            try (OutputStream w = new FileOutputStream(new File(dir, f.getName() + ".json"))) { w.write(o.toString().getBytes("UTF-8")); }
-            return thumb == null ? o : o.put("thumb", thumb);
+            return note(id, name, mime, thumb);
         } catch (Exception | OutOfMemoryError e) {
             drop(id);
             throw e instanceof IOException x && x.getMessage() != null && x.getMessage().startsWith("D") ? x : new IOException("„" + name + "“ lässt sich nicht lesen.");

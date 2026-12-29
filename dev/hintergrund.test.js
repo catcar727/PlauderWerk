@@ -4,7 +4,7 @@ let bad = 0; const ok = (c, t) => { console.log(c ? 'OK  ' : 'FEHLER', t); if (!
 (async () => {
   const br = await chromium.launch({args: ['--no-proxy-server']}), now = Math.floor(Date.now() / 1000);
   for (const w of [320, 390]) {
-    const p = await (await br.newContext({viewport: {width: w, height: 844}, deviceScaleFactor: 2, hasTouch: true, isMobile: true, locale: 'de-DE'})).newPage(); p.setDefaultTimeout(6000);
+    const p = await (await br.newContext({viewport: {width: w, height: 844}, deviceScaleFactor: 2, hasTouch: true, isMobile: true, locale: 'de-DE'})).newPage(); p.setDefaultTimeout(6000); await p.route(/:8123/, r => r.abort());
     p.on('pageerror', e => { bad++; console.log('JS-FEHLER', e.message); });
     await p.addInitScript(now => {
       if (sessionStorage.getItem('init')) return; sessionStorage.setItem('init', '1'); sessionStorage.setItem('mock', '{"refresh":"x"}');

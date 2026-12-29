@@ -77,10 +77,16 @@
   <button class="ring-btn" id="toEnd" aria-label="Zum Ende" hidden><svg viewBox="0 0 24 24"><path d="M6 10l6 6 6-6"/></svg></button>
   <div id="quote" hidden></div>
   <div id="files" hidden></div>
-  <div class="composer">
+  <div class="composer" id="bar">
     <button class="ring-btn" id="attBtn" aria-label="Foto oder Datei anhängen"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
     <textarea id="input" rows="1" aria-label="Nachricht schreiben" placeholder="Nachricht" maxlength="4000"></textarea>
     <button class="send" id="sendBtn" aria-label="Senden"><svg viewBox="0 0 24 24"><path d="M4 12l16-7-6 16-3-7z"/></svg></button>
+    <button class="send" id="micBtn" aria-label="Sprachnachricht aufnehmen" hidden><svg viewBox="0 0 24 24"><rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg></button>
+  </div>
+  <div class="composer" id="rec" hidden>
+    <button class="ring-btn" id="recDrop" aria-label="Aufnahme verwerfen"><svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V4.5h4V7M7 7l1 13h8l1-13"/></svg></button>
+    <div class="rec-m"><i class="rec-d"></i><span id="recT" role="timer">0:00</span><span id="recW" aria-hidden="true"></span></div>
+    <button class="send" id="recSend" aria-label="Sprachnachricht senden"><svg viewBox="0 0 24 24"><path d="M4 12l16-7-6 16-3-7z"/></svg></button>
   </div>
 </section>
 

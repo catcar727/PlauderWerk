@@ -38,6 +38,8 @@ let bad = 0;
     await p.click('#nav [data-v=house]'); await p.waitForSelector('#chat:not([hidden])'); await p.waitForTimeout(500); await check(p, w, 'Haus'); await p.click('#chatBack');
     await p.click('#nav [data-v=chats]'); await p.locator('#list .row:has-text("Ben")').first().click(); await p.waitForTimeout(500);
     await p.fill('#input', 'https://example.org/' + 'x'.repeat(90) + ' ' + 'Donaudampfschiff'.repeat(6)); await p.click('#sendBtn'); await p.waitForTimeout(500);
+    await p.click('#micBtn'); await p.waitForTimeout(1300); await check(p, w, 'Aufnahme'); await p.click('#recSend'); await p.waitForSelector('.b.out[data-id] .vo');
+    await p.click('#attBtn'); await p.waitForTimeout(200); await check(p, w, 'Anhängen'); await p.click('[data-a=video]'); await p.waitForSelector('#vidP'); await check(p, w, 'Video wird vorbereitet'); await p.waitForSelector('#files .fi img'); await p.click('#sendBtn'); await p.waitForSelector('.b.out[data-id] .vid');
     await check(p, w, 'Chat'); await p.click('#chatInfo'); await p.waitForTimeout(300); await check(p, w, 'Chat-Info');
     await c.close();
   }));

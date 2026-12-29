@@ -214,6 +214,31 @@ nav button.new:before{content:"";position:absolute;right:-3px;top:9px;width:7px;
 .send{width:44px;height:44px;flex:none;border-radius:50%;background:#fff;display:grid;place-items:center}
 .send svg{width:20px;height:20px;fill:none;stroke:#000;stroke-width:1.6;stroke-linejoin:round}
 .send:disabled{opacity:.35}
+#micBtn svg{width:22px;height:22px;stroke-linecap:round}
+
+/* Aufnehmen und Abspielen */
+#rec{align-items:center}
+.rec-m{flex:1;min-width:0;height:44px;display:flex;align-items:center;gap:10px;border:1px solid var(--line2);border-radius:22px;padding:0 16px;overflow:hidden}
+.rec-d{width:9px;height:9px;flex:none;border-radius:50%;background:var(--red);animation:pulse 1.4s ease-in-out infinite}
+.held .rec-d{background:var(--mu);animation:none}
+#recT{flex:none;min-width:36px;font-variant-numeric:tabular-nums}
+#recW{flex:1;min-width:0;height:30px;display:flex;align-items:center;justify-content:flex-end;gap:3px;overflow:hidden}
+#recW i{flex:none;width:2px;height:3px;border-radius:1px;background:var(--tx2)}
+.vo{display:flex;align-items:center;gap:10px;width:230px;max-width:100%;margin:1px 0 3px}
+.vo-b{width:44px;height:44px;flex:none;border-radius:50%;border:1px solid currentColor;display:grid;place-items:center}
+.vo-b svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.vo-b:disabled{opacity:.45}
+.vo .pa,.vo.play .pl{display:none}.vo.play .pa{display:block}
+.vo span{flex:none;min-width:32px;font-size:13px;text-align:right;font-variant-numeric:tabular-nums}
+.vo input{-webkit-appearance:none;appearance:none;flex:1;min-width:0;width:0;height:32px;margin:0;background:transparent;--p:0%}
+.vo input::-webkit-slider-runnable-track{height:3px;border-radius:2px;background:linear-gradient(to right,currentColor var(--p),color-mix(in srgb,currentColor 28%,transparent) var(--p))}
+.vo input::-webkit-slider-thumb{-webkit-appearance:none;width:13px;height:13px;margin-top:-5px;border-radius:50%;background:currentColor}
+.vo input{color:inherit}
+.vid{position:relative}
+.vid:before,.vid:after{content:"";position:absolute;left:50%;top:50%;z-index:1;pointer-events:none}
+.vid:before{width:52px;height:52px;margin:-26px 0 0 -26px;border-radius:50%;background:rgba(0,0,0,.6)}
+.vid:after{margin:-10px 0 0 -6px;border:10px solid transparent;border-left:16px solid #fff;border-right:0}
+.fi #vidP{color:var(--tx);font-size:13px}
 
 /* Aktionen */
 .emo{display:flex;justify-content:space-between;margin:4px 0 12px}

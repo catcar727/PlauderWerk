@@ -47,4 +47,8 @@ dependencies {
     implementation 'com.google.firebase:firebase-messaging:26.0.3'
     implementation 'com.google.android.play:app-update:2.1.0'
     implementation 'androidx.core:core:1.17.0'
+    // Verkleinert aufgenommene Videos vor dem Senden
+    implementation 'androidx.media3:media3-transformer:1.11.2'
+    implementation 'androidx.media3:media3-effect:1.11.2'
+    implementation 'androidx.media3:media3-common:1.11.2'
 }

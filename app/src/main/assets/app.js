@@ -237,7 +237,12 @@ function dayName(t) {
   return n <= 0 ? 'Heute' : n === 1 ? 'Gestern' : n < 7 ? d.toLocaleDateString('de-DE', {weekday: 'long'}) : d.toLocaleDateString('de-DE', {day: 'numeric', month: 'long', year: d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric'});
 }
 const shortTime = t => dayNo(t * 1000) === dayNo(Date.now()) ? hm(t) : Math.round((dayNo(Date.now()) - dayNo(t * 1000)) / 864e5) < 7 ? dayName(t) : new Date(t * 1000).toLocaleDateString('de-DE', {day: '2-digit', month: '2-digit', year: '2-digit'});
-const kind = a => { const m = (a && a.mime) || ''; return m.startsWith('image/') ? 'Foto' : m.startsWith('video/') ? 'Video' : m.startsWith('audio/') ? 'Audio' : 'Datei'; };
+/* Sprachnachrichten erkennt die App am Dateinamen, darin steht auch die Dauer (Recorder.java) */
+const VOICE = /^Sprachnachricht (\d+)m(\d\d)s\./;
+const isVoice = a => !!a && (a.mime || '').startsWith('audio/') && VOICE.test(a.filename || a.name || '');
+const voiceSec = a => { const x = (a.filename || a.name || '').match(VOICE); return x ? +x[1] * 60 + +x[2] : 0; };
+const mmss = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
+const kind = a => { const m = (a && a.mime) || ''; if (isVoice(a)) return 'Sprachnachricht'; return m.startsWith('image/') ? 'Foto' : m.startsWith('video/') ? 'Video' : m.startsWith('audio/') ? 'Audio' : 'Datei'; };
 const stripHouse = (t, c) => c && c.is_system ? String(t || '').replace(/^@haus\s+/i, '') : t || '';
 function preview(m, c) {
   if (!m) return 'Noch keine Nachrichten';
@@ -316,6 +321,7 @@ const drafts = new Map();
 async function openChat(id, jump) {
   const c = conv(id); if (!c) return;
   if (cur && cur !== id) leaveDraft();
+  stopVoice();
   cur = id; reply = null; editing = null; files = [];
   const mine = c.members.find(m => m.user_id === me); newFrom = c.unread && mine ? mine.last_read : 0;
   $('#chat').hidden = false; $('#chatSearch').hidden = true; $('#cq').value = ''; chatHits = null;
@@ -324,9 +330,10 @@ async function openChat(id, jump) {
   if (jump) return jumpTo(id, jump);
   if (online) try { await sync(id); if (cur === id && newFrom) renderMsgs('new'); } catch (e) {}
 }
-function leaveDraft() { const t = $('#input').value; if (t.trim() && !editing) drafts.set(cur, t); else drafts.delete(cur); files.forEach(f => N.dropFile(f.id)); files = []; }
-function closeChat() { leaveDraft(); cur = null; reply = editing = null; $('#chat').hidden = true; sendFocus(); renderList(); }
-$('#chatBack').addEventListener('click', closeChat);
+function leaveDraft() { if (rec && !rec.send) recDrop(); const t = $('#input').value; if (t.trim() && !editing) drafts.set(cur, t); else drafts.delete(cur); files.forEach(f => N.dropFile(f.id)); files = []; }
+function closeChat() { leaveDraft(); stopVoice(); cur = null; reply = editing = null; $('#chat').hidden = true; sendFocus(); renderList(); }
+const leaveChat = () => rec && !rec.send ? confirmSheet('Deine Aufnahme ist noch nicht gesendet und wird verworfen.', 'Verwerfen', closeChat) : closeChat();
+$('#chatBack').addEventListener('click', leaveChat);
 function lastSeen(c) {
   const p = presence[c.other_id]; if (!p || p.hidden) return '';
   if (p.online) return 'online';
@@ -355,7 +362,8 @@ function body(m, c) {
   if (a) {
     const u = esc(url(a.url)), k = kind(a);
     if (k === 'Foto') h += `<img class="pic" src="${u}" alt="Foto" loading="lazy" data-view="img">`;
-    else if (k === 'Video') h += `<video class="pic" src="${u}#t=0.1" preload="metadata" playsinline data-view="video"></video>`;
+    else if (k === 'Video') h += `<div class="vid" data-view="video"><video class="pic" src="${u}#t=0.1" preload="metadata" playsinline></video></div>`;
+    else if (k === 'Sprachnachricht') h += voiceHtml(a, m.id);
     else if (k === 'Audio') h += `<audio controls preload="none" src="${u}"></audio>`;
     else h += `<button class="file" data-dl="1">${ICON.file}<span>${esc(a.filename)}<small>${fmtB(a.size)} · antippen zum Laden</small></span></button>`;
   }
@@ -370,6 +378,10 @@ function body(m, c) {
   return h;
 }
 const fmtB = b => b < 1048576 ? Math.max(1, Math.round(b / 1024)) + ' KB' : (b / 1048576).toFixed(1).replace('.', ',') + ' MB';
+function voiceHtml(a, id) {
+  const s = voiceSec(a);
+  return `<div class="vo"${id ? ` data-vo="${id}"` : ''} data-s="${s}"><button class="vo-b" aria-label="Abspielen"${id ? '' : ' disabled'}><svg viewBox="0 0 24 24"><path class="pl" d="M8 5l11 7-11 7z"/><path class="pa" d="M8 5v14M16 5v14"/></svg></button><input type="range" min="0" max="1000" value="0" aria-label="Stelle"${id ? '' : ' disabled'}><span>${mmss(s)}</span></div>`;
+}
 function reGroup(m) { const g = {}; for (const r of m.reactions) { const e = r.emoji, u = r.user_id; g[e] = g[e] || {e, n: 0, me: false}; g[e].n++; if (u === me) g[e].me = true; } return Object.values(g); }
 /* Nur Geändertes neu zeichnen, damit Bilder nicht flackern und Töne weiterlaufen */
 let drawn = new Map();
@@ -382,7 +394,7 @@ function patch(parts) {
     if (d.el === at) at = at.nextSibling; else box.insertBefore(d.el, at);
   }
   while (at) { const n = at.nextSibling; at.remove(); at = n; }
-  drawn = next;
+  drawn = next; paintVoice();
 }
 function renderMsgs(mode) {
   const c = conv(cur); if (!c) return;
@@ -402,7 +414,7 @@ function renderMsgs(mode) {
   }
   if (!chatHits) for (const o of outbox) if (o.conv === cur) {
     add(o.lid, `<div class="b out" data-lid="${o.lid}">` + (o.reply ? `<span class="q"><b>${esc(o.reply.who)}</b><span>${esc(o.reply.text)}</span></span>` : '') +
-      (o.file ? (o.file.thumb ? `<img class="pic" src="${o.file.thumb}" alt="Foto">` : `<span class="file">${ICON.file}<span>${esc(o.file.name)}<small>${fmtB(o.file.size)}</small></span></span>`) : '') +
+      (o.file ? (isVoice(o.file) ? voiceHtml(o.file) : o.file.thumb ? `<div class="${kind(o.file) === 'Video' ? 'vid' : ''}"><img class="pic" src="${o.file.thumb}" alt="${kind(o.file)}"></div>` : `<span class="file">${ICON.file}<span>${esc(o.file.name)}<small>${fmtB(o.file.size)}</small></span></span>`) : '') +
       (o.text ? `<div class="txt">${linkify(stripHouse(o.text, c))}</div>` : '') +
       `<div class="meta">${o.state === 'error' ? '<span class="err">Nicht gesendet, antippen</span>' : o.state === 'sending' ? (o.pct && !o.attId ? o.pct + ' %' : 'wird gesendet') : 'wartet auf Verbindung'}</div></div>`);
   }
@@ -414,8 +426,8 @@ function renderMsgs(mode) {
   else box.scrollTop = top + 2 >= height - box.clientHeight ? box.scrollHeight : top;
   $('#toEnd').hidden = atEnd();
 }
-/* Bilder laden nach und machen den Verlauf länger: unten bleiben */
-box.addEventListener('load', e => { if (e.target.tagName === 'IMG' && box.scrollHeight - box.scrollTop - box.clientHeight < e.target.offsetHeight + 90 && !flash) box.scrollTop = box.scrollHeight; }, true);
+/* Bilder und Videos laden nach und machen den Verlauf länger: unten bleiben */
+for (const ev of ['load', 'loadedmetadata']) box.addEventListener(ev, e => { if (/^(IMG|VIDEO)$/.test(e.target.tagName) && box.scrollHeight - box.scrollTop - box.clientHeight < e.target.offsetHeight + 90 && !flash) box.scrollTop = box.scrollHeight; }, true);
 let loadingOld = false;
 box.addEventListener('scroll', async () => {
   $('#toEnd').hidden = atEnd();
@@ -460,6 +472,7 @@ box.addEventListener('click', async e => {
   const m = msgOf(e.target); if (!m) return;
   if (chatHits) return jumpTo(cur, m.id);
   const j = e.target.closest('[data-jump]'); if (j) return jumpTo(cur, +j.dataset.jump);
+  const vb = e.target.closest('[data-vo]'); if (vb) { if (e.target.closest('.vo-b')) playVoice(m); return; }
   const re = e.target.closest('[data-re]'); if (re) return react(m, re.dataset.re);
   const bt = e.target.closest('[data-btn]'); if (bt) return press(m, +bt.dataset.btn);
   if (e.target.closest('[data-dl]')) { N.download(url(m.attachment.url), m.attachment.filename, m.attachment.mime || ''); return; }
@@ -505,14 +518,17 @@ function outSheet(lid) {
 
 /* Schreiben */
 const inp = $('#input');
-function grow() { inp.style.height = '44px'; inp.style.height = Math.min(132, inp.scrollHeight + 2) + 'px'; $('#sendBtn').disabled = !inp.value.trim() && !files.length; }
+function grow() { inp.style.height = '44px'; inp.style.height = Math.min(132, inp.scrollHeight + 2) + 'px';
+  const empty = !inp.value.trim() && !files.length, c = conv(cur), mic = empty && !vid && !editing && !!c && !c.is_system;
+  $('#micBtn').hidden = !mic; $('#sendBtn').hidden = mic; $('#sendBtn').disabled = empty || !!vid && vid.conv === cur;
+}
 let typedAt = 0;
 inp.addEventListener('input', () => { grow(); if (online && inp.value.trim() && Date.now() - typedAt > 3500) { typedAt = Date.now(); call('ha_chat/typing', {conversation_id: cur}).catch(() => {}); } });
 inp.addEventListener('focus', () => setTimeout(() => { if (cur && !chatHits) box.scrollTop = box.scrollHeight; }, 250));
 function renderQuote() {
   const q = $('#quote'), x = editing || reply; q.hidden = !x; if (!x) return;
   q.innerHTML = `<div><b>${editing ? 'Nachricht bearbeiten' : esc(reply.who)}</b><span>${esc(editing ? editing.text : reply.text)}</span></div><button class="ring-btn small" id="qx" aria-label="Verwerfen"><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg></button>`;
-  $('#qx').onclick = () => { if (editing) { inp.value = ''; grow(); } reply = editing = null; renderQuote(); };
+  $('#qx').onclick = () => { if (editing) inp.value = ''; reply = editing = null; grow(); renderQuote(); };
 }
 $('#sendBtn').addEventListener('mousedown', e => e.preventDefault());
 $('#sendBtn').addEventListener('click', () => {
@@ -527,10 +543,11 @@ $('#sendBtn').addEventListener('click', () => {
   else enqueue({conv: cur, text: t, reply});
   files = []; reply = null; inp.value = ''; drafts.delete(cur); grow(); renderQuote(); renderFiles();
 });
-$('#attBtn').addEventListener('click', () => {
+function attSheet() {
   if (editing) return toast('Beim Bearbeiten geht kein Anhang.');
-  openSheet('Anhängen', '<button class="act" data-a="photo">Foto oder Video auswählen</button><button class="act" data-a="camera">Foto aufnehmen</button><button class="act" data-a="file">Datei auswählen</button>', t => { const a = t.closest('[data-a]'); if (a) { closeSheet(); N.pick(a.dataset.a); } });
-});
+  openSheet('Anhängen', '<button class="act" data-a="photo">Foto oder Video auswählen</button><button class="act" data-a="camera">Foto aufnehmen</button><button class="act" data-a="video">Video aufnehmen<small>Bis zu drei Minuten</small></button><button class="act" data-a="file">Datei auswählen</button>', t => { const a = t.closest('[data-a]'); if (!a) return; closeSheet(); if (a.dataset.a === 'video') { if (vid) return toast('Das letzte Video wird noch vorbereitet.'); vidConv = cur; } N.pick(a.dataset.a); });
+}
+$('#attBtn').addEventListener('click', attSheet);
 window.onPicked = r => {
   if (r.error) toast(r.error);
   const l = r.files || []; if (!l.length) return;
@@ -538,14 +555,92 @@ window.onPicked = r => {
   files = files.concat(l); renderFiles(); grow();
 };
 function renderFiles() {
-  const f = $('#files'); f.hidden = !files.length;
-  f.innerHTML = files.map((x, i) => `<div class="fi">${x.thumb ? `<img src="${x.thumb}" alt="">` : esc(x.name)}<button data-x="${i}" aria-label="Entfernen">✕</button></div>`).join('');
+  const f = $('#files'), v = vid && vid.conv === cur; f.hidden = !files.length && !v;
+  f.innerHTML = files.map((x, i) => `<div class="fi">${x.thumb ? `<img src="${x.thumb}" alt="">` : esc(x.name)}<button data-x="${i}" aria-label="Entfernen">✕</button></div>`).join('') + (v ? `<div class="fi">Video wird vorbereitet<span id="vidP">${vid.pct} %</span><button data-xv="1" aria-label="Entfernen">✕</button></div>` : '');
 }
-$('#files').addEventListener('click', e => { const b = e.target.closest('[data-x]'); if (b) { N.dropFile(files.splice(+b.dataset.x, 1)[0].id); renderFiles(); grow(); } });
+$('#files').addEventListener('click', e => { if (e.target.closest('[data-xv]')) { vid = null; N.dropVideo(); renderFiles(); return grow(); } const b = e.target.closest('[data-x]'); if (b) { N.dropFile(files.splice(+b.dataset.x, 1)[0].id); renderFiles(); grow(); } });
+
+/* Aufgenommenes Video: wird erst verkleinert, dann hängt es an der Nachricht */
+let vid = null, vidConv = 0;
+window.onVideo = r => {
+  if (r.pct === 0) { vid = {conv: vidConv || cur, pct: 0}; renderFiles(); return grow(); }
+  if (!vid) { if (r.file) N.dropFile(r.file.id); return; }
+  if (r.pct) { vid.pct = r.pct; const e = $('#vidP'); if (e) e.textContent = r.pct + ' %'; return; }
+  const c = vid.conv; vid = null; renderFiles(); grow();
+  if (r.error) return toast(r.error);
+  /* Inzwischen ein anderer Chat offen: nachfragen, statt es dort anzuhängen */
+  if (cur && cur === c) return onPicked({files: [r.file]});
+  pendingShare = {files: [r.file]}; openPending();
+};
+
+/* ---------- Sprachnachricht aufnehmen ---------- */
+/* rec: {conv, on, file, send, reply}. Mit file ist die Aufnahme beendet und wartet auf Senden oder Verwerfen. */
+let rec = null;
+const BARS = 34;
+$('#recW').innerHTML = '<i></i>'.repeat(BARS);
+function recUi() {
+  const on = !!rec && (rec.on || !!rec.file); $('#rec').hidden = !on; $('#bar').hidden = on; $('#rec').classList.toggle('held', !!(rec && rec.file));
+}
+$('#micBtn').addEventListener('mousedown', e => e.preventDefault());
+$('#micBtn').addEventListener('click', () => { if (rec || !cur) return; stopVoice(); rec = {conv: cur}; N.recStart(); });
+$('#recSend').addEventListener('click', () => { if (!rec || rec.send) return; rec.send = true; rec.reply = reply; rec.file ? recSend() : N.recStop(); });
+$('#recDrop').addEventListener('click', () => { if (rec && !rec.send) recDrop(); });
+function recDrop() { if (!rec) return; rec.file ? N.dropFile(rec.file.id) : N.recCancel(); rec = null; recUi(); grow(); }
+function recSend() {
+  const {conv: c, file, reply: r} = rec; rec = null; recUi();
+  if (cur === c) { newFrom = 0; reply = null; renderQuote(); grow(); }
+  enqueue({conv: c, text: '', reply: r, file});
+}
+window.onRec = r => {
+  if (!rec) { if (r.file) N.dropFile(r.file.id); else if (r.state === 'on') N.recCancel(); return; }
+  switch (r.state) {
+    case 'on': rec.on = true; $('#recT').textContent = '0:00'; $$('#recW i').forEach(i => i.style.height = ''); return recUi();
+    case 'level': { const w = $('#recW'), i = w.firstChild; i.style.height = Math.max(3, Math.round(r.level * .26)) + 'px'; w.appendChild(i); $('#recT').textContent = mmss(r.ms / 1000); return; }
+    case 'done': rec.file = r.file; if (rec.send) return recSend(); $('#recT').textContent = mmss(voiceSec(r.file)); recUi(); return toast('Die Aufnahme ist beendet. Du kannst sie senden oder verwerfen.');
+  }
+  rec = null; recUi(); grow();
+  if (r.state === 'short') toast('Die Aufnahme war zu kurz.');
+  else if (r.state === 'denied') toast('Ohne Mikrofon geht keine Sprachnachricht.');
+  else if (r.state === 'blocked') openSheet('Mikrofon nicht erlaubt', '<p>Erlaube PlauderWerk in den Android-Einstellungen unter „Berechtigungen“ das Mikrofon. Danach kannst du Sprachnachrichten aufnehmen.</p><button class="btn solid wide" data-a="set">Einstellungen öffnen</button>', t => { if (t.closest('[data-a]')) { closeSheet(); N.appSettings(); } });
+  else toast('Das Mikrofon lässt sich gerade nicht nutzen.');
+};
+
+/* ---------- Sprachnachricht abspielen ---------- */
+/* Ein Spieler für alle, damit der Ton weiterläuft, wenn der Verlauf neu gezeichnet wird */
+const player = new Audio(); let vo = null; // {id, at: gewünschte Stelle 0 bis 1, again: Adresse schon erneuert}
+player.preload = 'auto';
+const voLen = e => isFinite(player.duration) && player.duration ? player.duration : +e.dataset.s || 1;
+function paintVoice() {
+  $$('#msgs [data-vo]').forEach(e => {
+    const on = !!vo && vo.id === +e.dataset.vo, i = e.querySelector('input'), len = on ? voLen(e) : +e.dataset.s;
+    const at = on ? (vo.at != null ? vo.at * len : player.currentTime) : 0, play = on && !player.paused, b = e.querySelector('button');
+    e.classList.toggle('play', play); if (b.getAttribute('aria-label') !== (play ? 'Pause' : 'Abspielen')) b.setAttribute('aria-label', play ? 'Pause' : 'Abspielen');
+    if (!i.matches(':active')) i.value = Math.round(at / (len || 1) * 1000); i.style.setProperty('--p', i.value / 10 + '%');
+    e.lastChild.textContent = mmss(at > 0 ? at : +e.dataset.s);
+  });
+}
+const voStart = () => player.play().catch(() => {});
+function playVoice(m, at) {
+  if (vo && vo.id === m.id) { if (at != null) { if (player.readyState) player.currentTime = at * player.duration; else vo.at = at; return paintVoice(); } if (player.paused) voStart(); else player.pause(); return; }
+  $$('#msgs audio').forEach(a => a.pause());
+  vo = {id: m.id, at: at == null ? null : at}; player.src = url(m.attachment.url); voStart(); paintVoice();
+}
+function stopVoice() { if (!vo) return; vo = null; player.pause(); player.removeAttribute('src'); player.load(); paintVoice(); }
+player.addEventListener('loadedmetadata', () => { if (vo && vo.at != null) { if (isFinite(player.duration)) player.currentTime = vo.at * player.duration; vo.at = null; } paintVoice(); });
+for (const e of ['timeupdate', 'play', 'pause']) player.addEventListener(e, paintVoice);
+player.addEventListener('ended', stopVoice);
+player.addEventListener('error', async () => {
+  if (!vo || !player.getAttribute('src')) return; const v = vo;
+  /* Die Adresse gilt nur einen Tag: einmal frisch holen */
+  if (!v.again && online && cur) { v.again = true; try { await sync(cur); } catch (e) {} const m = vo === v && cached(cur).find(x => x.id === v.id); if (m && m.attachment) { player.src = url(m.attachment.url); return voStart(); } }
+  if (vo !== v) return; stopVoice(); toast(online ? 'Die Sprachnachricht lässt sich nicht abspielen.' : 'Dafür brauche ich eine Verbindung.');
+});
+box.addEventListener('input', e => { const v = e.target.closest('[data-vo]'); if (!v) return; clearTimeout(holdT); const m = msgOf(v); if (m) playVoice(m, e.target.value / 1000); });
 
 /* Bild groß */
 let shown = null;
 function openViewer(m, k) {
+  stopVoice();
   shown = m.attachment; const u = esc(url(shown.url));
   $('#vBody').innerHTML = k === 'img' ? `<img src="${u}" alt="Foto">` : `<video src="${u}" controls autoplay playsinline></video>`; $('#viewer').hidden = false;
 }
@@ -811,9 +906,9 @@ window.onUpdate = r => {
   if (view === 'set') renderSettings();
 };
 $('#updateBar').addEventListener('click', e => { const b = e.target.closest('[data-u]'); if (b) b.dataset.u === 'i' ? N.installUpdate() : N.loadUpdate(); });
-const PRIVACY = '<div class="ds"><h4>Kurz gesagt</h4><ul><li>Keine Werbung, kein Tracking, keine Analyse.</li><li>Alle Nachrichten und Bilder liegen auf eurem Home Assistant. Wer dort Administrator ist, könnte sie lesen.</li></ul><h4>Was das Handy verlässt</h4><ul><li>Nachrichten, Bilder und dein Anzeigename gehen an euren Home Assistant.</li><li>Für Push bekommt Google (Firebase) eine Geräte-Kennung und das Signal „neue Nachricht“ mit einer Zufallsnummer und der Nummer des Chats. Den Text holt die App danach direkt von eurem Home Assistant.</li><li>Google Play liefert die Updates.</li></ul><h4>Auf dem Handy</h4><ul><li>Die letzten Nachrichten, damit du sie ohne Netz lesen kannst, und dein Zugang, verschlüsselt. Beim Abmelden wird beides entfernt.</li><li>Fotos werden vor dem Senden verkleinert. Ort und Kameradaten werden dabei entfernt.</li><li>Ein eigenes Hintergrundbild bleibt auf dem Handy und wird beim Abmelden gelöscht.</li></ul></div>';
+const PRIVACY = '<div class="ds"><h4>Kurz gesagt</h4><ul><li>Keine Werbung, kein Tracking, keine Analyse.</li><li>Alle Nachrichten und Bilder liegen auf eurem Home Assistant. Wer dort Administrator ist, könnte sie lesen.</li></ul><h4>Was das Handy verlässt</h4><ul><li>Nachrichten, Bilder und dein Anzeigename gehen an euren Home Assistant.</li><li>Für Push bekommt Google (Firebase) eine Geräte-Kennung und das Signal „neue Nachricht“ mit einer Zufallsnummer und der Nummer des Chats. Den Text holt die App danach direkt von eurem Home Assistant.</li><li>Google Play liefert die Updates.</li></ul><h4>Auf dem Handy</h4><ul><li>Die letzten Nachrichten, damit du sie ohne Netz lesen kannst, und dein Zugang, verschlüsselt. Beim Abmelden wird beides entfernt.</li><li>Fotos werden vor dem Senden verkleinert. Ort und Kameradaten werden dabei entfernt.</li><li>Das Mikrofon nutzt die App nur, während du eine Sprachnachricht aufnimmst. Aufgenommene Videos werden verkleinert, der Aufnahmeort wird entfernt.</li><li>Ein eigenes Hintergrundbild bleibt auf dem Handy und wird beim Abmelden gelöscht.</li></ul></div>';
 const DOUBLE = '<div class="ds"><p>Ist auf dem Handy auch die Home-Assistant-App installiert, meldet sie neue Nachrichten ebenfalls. So schaltest du das dort ab:</p><ul><li>Öffne die Android-Einstellungen, dann „Apps“, dann „Home Assistant“.</li><li>Tippe auf „Benachrichtigungen“ und dann auf die Kategorien.</li><li>Schalte „Chat“ aus. Andere Meldungen von Home Assistant kommen weiter an.</li></ul></div>';
-const LICENSES = '<div class="ds"><ul><li>HA Chat von uh-si, MIT-Lizenz (läuft in Home Assistant)</li><li>Firebase Cloud Messaging und AndroidX, Apache-Lizenz 2.0</li><li>Google Play In-App Updates, Play Core Software Development Kit Terms of Service</li><li>Schrift Manrope, SIL Open Font License 1.1</li></ul></div>';
+const LICENSES = '<div class="ds"><ul><li>HA Chat von uh-si, MIT-Lizenz (läuft in Home Assistant)</li><li>Firebase Cloud Messaging und AndroidX mit Media3, Apache-Lizenz 2.0</li><li>Google Play In-App Updates, Play Core Software Development Kit Terms of Service</li><li>Schrift Manrope, SIL Open Font License 1.1</li></ul></div>';
 
 /* ---------- Anmelden und Abmelden ---------- */
 function renderLogin(err) {
@@ -850,6 +945,7 @@ $('#nav').addEventListener('click', e => { const b = e.target.closest('[data-v]'
 /* ---------- Einführung & Neuigkeiten (Vollbild beim Öffnen) ---------- */
 const HOUSEPATH = 'M16 44 48 16l32 28v24a8 8 0 0 1-8 8H44L30 88V76h-6a8 8 0 0 1-8-8z';
 const ART = {
+  mikro: '<svg viewBox="0 0 200 200"><rect x="82" y="38" width="36" height="72" rx="18"/><path d="M64 94a36 36 0 0 0 72 0M100 130v26M80 156h40"/><path class="m" d="M36 82v28M50 70v52M150 70v52M164 82v28"/><circle class="fa pulse" cx="146" cy="46" r="7"/></svg>',
   bild: '<svg viewBox="0 0 200 200"><rect x="58" y="24" width="84" height="152" rx="16"/><path class="m" d="M58 138l26-30 20 22 14-14 24 26"/><path class="a" d="M70 152h34M96 164h34"/><circle class="fa pulse" cx="114" cy="66" r="8"/></svg>',
   hello: `<svg viewBox="0 0 96 96"><g class="float"><path d="${HOUSEPATH}"/><path d="M38 48v5M58 48v5M40 62c5 4 11 4 16 0"/><circle class="fa pulse" cx="70" cy="22" r="4"/></g></svg>`,
   home: '<svg viewBox="0 0 200 200"><path d="M40 96l60-50 60 50v60H40z"/><path class="m" d="M66 104h50M66 122h34"/><path class="a" d="M84 104h48a8 8 0 0 1 8 8v14a8 8 0 0 1-8 8h-26l-12 12v-12"/><circle class="fa pulse" cx="146" cy="66" r="5"/></svg>',
@@ -859,7 +955,7 @@ const ART = {
   feedback: '<svg viewBox="0 0 200 200"><path d="M46 52h108a14 14 0 0 1 14 14v52a14 14 0 0 1-14 14H96l-30 24v-24H46a14 14 0 0 1-14-14V66a14 14 0 0 1 14-14z"/><path class="m" d="M60 80h80M60 98h52"/><circle class="fa pulse" cx="150" cy="58" r="6"/></svg>'
 };
 const INTRO = [
-  {art: 'hello', t: 'Willkommen bei PlauderWerk', p: 'Hier schreibt ihr euch Nachrichten, einzeln oder in Gruppen, mit Fotos und Dateien. Plaudi zeigt dir auf der Startseite, ob es etwas Neues gibt.'},
+  {art: 'hello', t: 'Willkommen bei PlauderWerk', p: 'Hier schreibt ihr euch Nachrichten, einzeln oder in Gruppen, mit Fotos, Videos und Sprachnachrichten. Plaudi zeigt dir auf der Startseite, ob es etwas Neues gibt.'},
   {art: 'home', t: 'Alles bleibt zu Hause', p: 'Eure Nachrichten liegen auf eurem eigenen Home Assistant und nicht bei einem Anbieter.'},
   {art: 'push', t: 'Meldungen und Antworten', p: 'Neue Nachrichten kommen auch bei geschlossener App an. Du antwortest direkt in der Meldung.'},
   {art: 'house', t: 'Das Haus redet mit', p: 'Im Bereich Haus stehen Meldungen mit Knöpfen. Du kannst das Haus auch etwas fragen.'},
@@ -867,6 +963,7 @@ const INTRO = [
   {art: 'feedback', t: 'Halten für mehr', p: 'Halte eine Nachricht gedrückt, um zu antworten, zu reagieren, zu bearbeiten oder zu löschen. Dein Feedback ist unten nur einen Tipp entfernt.'}
 ];
 const NEWS = [
+  {v: '1.6', art: 'mikro', t: 'Sprachnachrichten und Videos', p: 'Tippe im Chat auf das Mikrofon, sprich und tippe auf Senden. Videos nimmst du über das Plus auf, bis zu drei Minuten. Die App verkleinert sie vor dem Senden und entfernt den Aufnahmeort.'},
   {v: '1.5', art: 'bild', t: 'Dein eigener Hintergrund', p: 'In den Einstellungen unter Darstellung wählst du aus sechs Vorlagen, mischst Farbe und Muster selbst oder nimmst ein eigenes Foto. Chats und Startseite können je einen eigenen Hintergrund haben.'},
   {v: '1.4', art: 'push', t: 'Ruhezeit für Meldungen', p: 'In den Einstellungen legst du fest, von wann bis wann keine Meldungen kommen. Das gilt auf dem Handy und im Browser. Danach bekommst du eine Zusammenfassung.'},
   {v: '1.3', art: 'home', t: 'Chats und Gruppen löschen', p: 'Halte einen Chat in der Liste gedrückt oder tippe im Chat oben auf den Namen. Du kannst ihn nur für dich oder für alle löschen.'},
@@ -912,7 +1009,7 @@ $('#newsClose').addEventListener('click', closeNews);
 const FB = {
   type: ['Lob', 'Fehler', 'Idee / Wunsch', 'Frage'],
   area: ['Chats', 'Fotos und Dateien', 'Push', 'Haus', 'Anmeldung', 'Plaudi', 'Design', 'Sonstiges'],
-  quick: ['Push kommt nicht', 'Push kommt doppelt', 'Nachricht bleibt hängen', 'Keine Verbindung unterwegs', 'Foto lässt sich nicht senden', 'Haus antwortet nicht', 'Gefällt mir sehr']
+  quick: ['Push kommt nicht', 'Push kommt doppelt', 'Nachricht bleibt hängen', 'Keine Verbindung unterwegs', 'Foto lässt sich nicht senden', 'Aufnahme klappt nicht', 'Haus antwortet nicht', 'Gefällt mir sehr']
 };
 const fbSel = {type: 'Lob', area: new Set(), quick: new Set(), rate: 0};
 function fbRender() {
@@ -962,7 +1059,7 @@ window.onBack = () => {
   if (!$('#sheet').hidden) { closeSheet(); return true; }
   if (!$('#fb').hidden) { closeFeedback(); return true; }
   if (!$('#login').hidden) return false;
-  if (cur) { if (!$('#chatSearch').hidden) { $('#chatSearchBtn').click(); return true; } closeChat(); return true; }
+  if (cur) { if (!$('#chatSearch').hidden) { $('#chatSearchBtn').click(); return true; } leaveChat(); return true; }
   if (view !== 'chats') { show('chats'); return true; }
   if (!$('#searchBox').hidden) { $('#searchBtn').click(); return true; }
   return false;

@@ -23,6 +23,7 @@ import android.provider.Settings;
 import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.view.WindowInsets;
+import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebResourceRequest;
@@ -55,7 +56,7 @@ import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
     static volatile boolean visible;
-    private static final int REQ_LOGIN = 1, REQ_PICK = 2, REQ_CAMERA = 3, REQ_NOTIF = 4, REQ_BG = 5;
+    private static final int REQ_LOGIN = 1, REQ_PICK = 2, REQ_CAMERA = 3, REQ_NOTIF = 4, REQ_BG = 5, REQ_MIC = 6, REQ_VIDEO = 7;
 
     private final Handler h = new Handler(Looper.getMainLooper());
     private final ExecutorService io = Executors.newFixedThreadPool(3), uploads = Executors.newSingleThreadExecutor();
@@ -65,6 +66,9 @@ public class MainActivity extends Activity {
     private Api api;
     private Outbox outbox;
     private Backdrop backdrop;
+    private Recorder recorder;
+    private final Video video = new Video();
+    private String film;
     private Uri photo;
     private String bgPage = "chat";
     private AppUpdateManager updates;
@@ -87,6 +91,9 @@ public class MainActivity extends Activity {
         api = new Api(this);
         outbox = new Outbox(this);
         backdrop = new Backdrop(this);
+        recorder = new Recorder(this, outbox, c -> { awake(recorder.running()); js(c); });
+        if (b != null) film = b.getString("film");
+        else dropFilms(null);
         if (b != null) bgPage = b.getString("bgPage", "chat");
         if (b != null && b.getString("photo") != null) photo = Uri.parse(b.getString("photo"));
         WebView.setWebContentsDebuggingEnabled((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0);
@@ -151,7 +158,7 @@ public class MainActivity extends Activity {
     public void onBackPressed() { back(); }
 
     @Override
-    protected void onSaveInstanceState(Bundle b) { super.onSaveInstanceState(b); if (photo != null) b.putString("photo", photo.toString()); b.putString("bgPage", bgPage); }
+    protected void onSaveInstanceState(Bundle b) { super.onSaveInstanceState(b); if (photo != null) b.putString("photo", photo.toString()); b.putString("bgPage", bgPage); b.putString("film", film); }
 
     @Override
     protected void onResume() {
@@ -166,6 +173,8 @@ public class MainActivity extends Activity {
     protected void onPause() {
         visible = false;
         if (ready) web.evaluateJavascript("window.onActive&&onActive(false)", null);
+        // Im Hintergrund schaltet Android das Mikrofon ab. Die Aufnahme bleibt erhalten.
+        recorder.finish();
         super.onPause();
     }
 
@@ -173,6 +182,8 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         updates.unregisterListener(updateListener);
         getSystemService(ConnectivityManager.class).unregisterNetworkCallback(net);
+        recorder.cancel();
+        video.cancel();
         io.shutdown();
         uploads.shutdown();
         if (web != null) { web.destroy(); web = null; }
@@ -241,7 +252,47 @@ public class MainActivity extends Activity {
             });
         } else if (req == REQ_CAMERA && res == RESULT_OK && photo != null) {
             take(List.of(photo), r -> { new File(getCacheDir(), "kamera/foto.jpg").delete(); return "onPicked(" + r + ")"; });
+        } else if (req == REQ_VIDEO && film != null) {
+            if (res == RESULT_OK) filmed(d); else dropFilms(null);
         }
+    }
+
+    /* ---------- Aufnehmen ---------- */
+    private void awake(boolean on) {
+        if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
+
+    private File films() { return new File(getCacheDir(), "kamera"); }
+
+    /** Räumt alte Aufnahmen weg, außer der genannten. */
+    private void dropFilms(String keep) {
+        File[] l = films().listFiles((d, n) -> n.startsWith("video") && !n.equals(keep));
+        if (l != null) for (File f : l) f.delete();
+    }
+
+    private void filmed(Intent d) {
+        File in = new File(films(), film);
+        if (in.length() == 0) {
+            // Manche Kamera-Apps speichern an einem eigenen Ort
+            if (d != null && d.getData() != null) take(List.of(d.getData()), r -> "onPicked(" + r + ")");
+            return;
+        }
+        js("onVideo({pct:0})");
+        awake(true);
+        video.shrink(this, in, new File(films(), "video-klein-" + film), p -> js("onVideo({pct:" + p + "})"), f -> {
+            awake(false);
+            io.execute(() -> {
+                try {
+                    try { Video.dropLocation(f); } catch (java.io.IOException e) { throw new java.io.IOException("Das Video lässt sich nicht lesen."); }
+                    JSONObject o = outbox.adopt(f, "Video.mp4", "video/mp4", Video.thumb(f));
+                    js("onVideo({file:" + o + "})");
+                } catch (Exception e) {
+                    f.delete();
+                    js("onVideo({error:" + JSONObject.quote(e.getMessage()) + "})");
+                }
+            });
+        });
     }
 
     private void login(boolean ok, String error) { js("onLogin({ok:" + ok + ",error:" + JSONObject.quote(error == null ? "" : error) + "})"); }
@@ -249,6 +300,10 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int req, String[] p, int[] r) {
         super.onRequestPermissionsResult(req, p, r);
+        if (req == REQ_MIC) {
+            if (r.length > 0 && r[0] == PackageManager.PERMISSION_GRANTED) recorder.start();
+            else js("onRec({state:'" + (r.length == 0 || shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO) ? "denied" : "blocked") + "'})");
+        }
         js("window.onActive&&onActive(true)");
     }
 
@@ -360,6 +415,17 @@ public class MainActivity extends Activity {
                                 .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
                         i.setClipData(ClipData.newRawUri("", photo));
                         startActivityForResult(i, REQ_CAMERA);
+                    } else if ("video".equals(kind)) {
+                        video.cancel();
+                        dropFilms(null);
+                        films().mkdirs();
+                        film = "video" + System.currentTimeMillis() + ".mp4";
+                        Uri u = FileProvider.getUriForFile(MainActivity.this, getPackageName() + ".dateien", new File(films(), film));
+                        Intent i = new Intent(MediaStore.ACTION_VIDEO_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, u)
+                                .putExtra(MediaStore.EXTRA_DURATION_LIMIT, Video.MAX_SECONDS).putExtra(MediaStore.EXTRA_VIDEO_QUALITY, 1)
+                                .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                        i.setClipData(ClipData.newRawUri("", u));
+                        startActivityForResult(i, REQ_VIDEO);
                     } else if ("photo".equals(kind) && Build.VERSION.SDK_INT >= 33) {
                         startActivityForResult(new Intent(MediaStore.ACTION_PICK_IMAGES).putExtra(MediaStore.EXTRA_PICK_IMAGES_MAX, 10), REQ_PICK);
                     } else {
@@ -370,6 +436,21 @@ public class MainActivity extends Activity {
                 } catch (Exception e) { js("toast('Dafür fehlt eine passende App.')"); }
             });
         }
+
+        @JavascriptInterface public void dropVideo() { h.post(() -> { video.cancel(); awake(false); dropFilms(null); }); }
+
+        @JavascriptInterface public void recStart() {
+            h.post(() -> {
+                if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) recorder.start();
+                else requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_MIC);
+            });
+        }
+
+        @JavascriptInterface public void recStop() { h.post(() -> recorder.finish()); }
+
+        @JavascriptInterface public void recCancel() { h.post(() -> { recorder.cancel(); awake(false); }); }
+
+        @JavascriptInterface public void appSettings() { open(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))); }
 
         @JavascriptInterface public void pickBg(String page) {
             h.post(() -> {
