@@ -5,7 +5,7 @@ def adb(*a,t=60): return subprocess.run([ADB,*a],capture_output=True,text=True,t
 def sh(c,t=60): return adb("shell",c,t=t)
 class Page:
     def __init__(s,ws): s.ws=ws; s.n=0
-    async def js(s,code,t=40):
+    async def js(s,code,t=90):
         s.n+=1; await s.ws.send_json({"id":s.n,"method":"Runtime.evaluate","params":{"expression":code,"awaitPromise":True,"returnByValue":True}})
         while True:
             r=await asyncio.wait_for(s.ws.receive_json(),t)

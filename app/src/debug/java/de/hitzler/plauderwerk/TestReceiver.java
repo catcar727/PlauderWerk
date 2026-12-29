@@ -1,8 +1,12 @@
 package de.hitzler.plauderwerk;
 
+import android.app.Notification;
+import android.app.RemoteInput;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.os.Bundle;
+import android.service.notification.StatusBarNotification;
 import android.util.Log;
 
 import java.util.HashMap;
@@ -16,8 +20,25 @@ public class TestReceiver extends BroadcastReceiver {
         Context app = c.getApplicationContext();
         new Thread(() -> {
             try {
-                String token = i.getStringExtra("token");
-                if (token != null) { new Api(app).register(token, "http://127.0.0.1:8123/api/plauderwerk/push"); Log.i("PWTEST", "angemeldet"); }
+                String token = i.getStringExtra("token"), code = i.getStringExtra("code"), reply = i.getStringExtra("reply");
+                if (code != null) { new Api(app).finishLogin("http://127.0.0.1:8123", code); Log.i("PWTEST", "zugang"); }
+                else if (i.hasExtra("logout")) { new Api(app).logout(); Log.i("PWTEST", "abgemeldet"); }
+                else if (reply != null) {
+                    // Wie das Antwortfeld in der Meldung: die echte Aktion der angezeigten Meldung auslösen.
+                    for (StatusBarNotification n : Notif.nm(app).getActiveNotifications()) {
+                        if (!n.getTag().equals(i.getStringExtra("tag"))) continue;
+                        for (Notification.Action a : n.getNotification().actions) {
+                            if (a.getRemoteInputs() == null) continue;
+                            Bundle b = new Bundle();
+                            b.putCharSequence(Notif.REPLY, reply);
+                            Intent f = new Intent();
+                            RemoteInput.addResultsToIntent(a.getRemoteInputs(), f, b);
+                            a.actionIntent.send(app, 0, f);
+                            Log.i("PWTEST", "antwort");
+                        }
+                    }
+                }
+                else if (token != null) { new Api(app).register(token, "http://127.0.0.1:8123/api/plauderwerk/push"); Log.i("PWTEST", "angemeldet"); }
                 else {
                     Map<String, String> d = new HashMap<>();
                     for (String k : new String[]{"t", "id", "tag"}) if (i.getStringExtra(k) != null) d.put(k, i.getStringExtra(k));
