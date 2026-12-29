@@ -5,9 +5,10 @@
   "codeowners": [],
   "config_flow": true,
   "dependencies": ["file_upload", "http", "mobile_app", "websocket_api"],
-  "documentation": "https://www.home-assistant.io/integrations/mobile_app",
+  "documentation": "https://github.com/catcar727/PlauderWerk",
   "integration_type": "service",
   "iot_class": "cloud_push",
+  "issue_tracker": "https://github.com/catcar727/PlauderWerk/issues",
   "requirements": [],
   "single_config_entry": true,
   "version": "1.0.0"
