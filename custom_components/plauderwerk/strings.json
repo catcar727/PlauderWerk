@@ -1,0 +1,32 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect PlauderWerk to Firebase",
+        "description": "Upload two files from the Firebase console. They stay in your Home Assistant. Firebase only receives a “new message” signal, never the text.",
+        "data": {
+          "services_file": "google-services.json",
+          "account_file": "Service account key file"
+        },
+        "data_description": {
+          "services_file": "Project settings, General, Android app “de.hitzler.plauderwerk”",
+          "account_file": "Project settings, Service accounts, “Generate new private key”"
+        }
+      }
+    },
+    "error": {
+      "invalid_file": "The file could not be read.",
+      "no_service_account": "This is not a service account key file.",
+      "no_google_services": "This is not a valid google-services.json.",
+      "project_mismatch": "The two files belong to different Firebase projects.",
+      "wrong_package": "The app “de.hitzler.plauderwerk” is missing from google-services.json.",
+      "invalid_auth": "Google rejected the key.",
+      "fcm_denied": "The key may not send messages. Check that the Firebase Cloud Messaging API (V1) is enabled.",
+      "cannot_connect": "Google cannot be reached right now."
+    },
+    "abort": {
+      "reconfigure_successful": "The new credentials are saved.",
+      "single_instance_allowed": "PlauderWerk Push is already set up."
+    }
+  }
+}

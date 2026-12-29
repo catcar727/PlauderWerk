@@ -1,0 +1,32 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "PlauderWerk mit Firebase verbinden",
+        "description": "Lade zwei Dateien aus der Firebase-Konsole hoch. Sie bleiben in deinem Home Assistant. Firebase bekommt später nur das Signal „neue Nachricht“, nie den Text.",
+        "data": {
+          "services_file": "google-services.json",
+          "account_file": "Schlüsseldatei des Dienstkontos"
+        },
+        "data_description": {
+          "services_file": "Projekteinstellungen, Allgemein, Android-App „de.hitzler.plauderwerk“",
+          "account_file": "Projekteinstellungen, Dienstkonten, „Neuen privaten Schlüssel generieren“"
+        }
+      }
+    },
+    "error": {
+      "invalid_file": "Die Datei ließ sich nicht lesen.",
+      "no_service_account": "Das ist keine Schlüsseldatei eines Dienstkontos.",
+      "no_google_services": "Das ist keine gültige google-services.json.",
+      "project_mismatch": "Die beiden Dateien gehören zu verschiedenen Firebase-Projekten.",
+      "wrong_package": "In der google-services.json fehlt die App „de.hitzler.plauderwerk“.",
+      "invalid_auth": "Google hat den Schlüssel abgelehnt.",
+      "fcm_denied": "Der Schlüssel darf keine Meldungen senden. Prüfe, ob die Firebase Cloud Messaging API (V1) im Projekt eingeschaltet ist.",
+      "cannot_connect": "Google ist gerade nicht erreichbar."
+    },
+    "abort": {
+      "reconfigure_successful": "Die neuen Zugangsdaten sind gespeichert.",
+      "single_instance_allowed": "PlauderWerk Push ist schon eingerichtet."
+    }
+  }
+}

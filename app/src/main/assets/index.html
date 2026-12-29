@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file: 'unsafe-inline'; font-src 'self' file:; img-src http: https: data: blob:; media-src http: https: blob:; connect-src ws: wss: http: https:; base-uri 'none'; form-action 'none'">
+<title>PlauderWerk</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="splash">
+  <svg class="splash-logo" viewBox="0 0 96 96" aria-hidden="true">
+    <path class="r" pathLength="100" d="M16 44 48 16l32 28v24a8 8 0 0 1-8 8H44L30 88V76h-6a8 8 0 0 1-8-8z"/>
+    <circle class="d" cx="70" cy="22" r="4"/>
+  </svg>
+  <div class="splash-name">PlauderWerk<sup class="vlabel"></sup></div>
+</div>
+
+<!-- ===== ANMELDUNG ===== -->
+<section id="login" hidden>
+  <div class="brand">PlauderWerk<sup class="vlabel"></sup></div>
+  <div class="login-mid">
+    <svg class="buddy big happy" viewBox="0 0 96 96" aria-hidden="true"><use href="#plaudi"/></svg>
+    <h1>Mit deinem Home Assistant verbinden</h1>
+    <p>Du meldest dich mit deinem gewohnten Benutzer an. PlauderWerk speichert dein Passwort nicht.</p>
+    <label for="adr">Adresse</label>
+    <input id="adr" type="url" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="https://…">
+    <div id="loginErr" role="alert"></div>
+    <button class="btn solid tall" id="loginBtn">Anmelden</button>
+  </div>
+  <div class="login-foot">Nimm die Adresse, die auch unterwegs funktioniert, zum Beispiel die von Nabu Casa. Du findest sie in Home Assistant unter Einstellungen, System, Netzwerk.</div>
+</section>
+
+<div id="app" hidden>
+<main>
+  <!-- ===== CHATS ===== -->
+  <section id="v-chats" class="view active">
+    <header class="top"><div class="brand">PlauderWerk<sup class="vlabel"></sup></div>
+      <div class="top-r"><button class="ring-btn" id="searchBtn" aria-label="Suchen"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg></button><button class="ring-btn" id="newBtn" aria-label="Neuer Chat"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button></div></header>
+    <div class="scroll" id="chatsScroll">
+      <div class="hero" id="hero">
+        <svg class="buddy" id="buddy" viewBox="0 0 96 96" role="button" aria-label="Plaudi"><use href="#plaudi"/></svg>
+        <div><h1 class="say-t" id="sayT"></h1><div class="say-s" id="sayS"></div></div>
+      </div>
+      <div id="searchBox" hidden><input id="search" type="search" placeholder="Chats und Nachrichten durchsuchen" autocomplete="off"></div>
+      <div id="updateBar" class="bar" hidden></div>
+      <div id="list"></div>
+    </div>
+  </section>
+  <!-- ===== EINSTELLUNGEN ===== -->
+  <section id="v-set" class="view">
+    <header class="top"><div class="brand">PlauderWerk<sup class="vlabel"></sup></div></header>
+    <div class="scroll"><div class="page-t">Einstellungen</div><div id="settings"></div></div>
+  </section>
+</main>
+<nav id="nav">
+  <button data-v="chats" class="on">Chats</button>
+  <button data-v="house">Haus</button>
+  <button data-v="fb">Feedback</button>
+  <button data-v="set">Einstellungen</button>
+</nav>
+</div>
+
+<!-- ===== CHAT ===== -->
+<section id="chat" hidden>
+  <header class="chat-h">
+    <button class="ring-btn" id="chatBack" aria-label="Zurück"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <button class="chat-who" id="chatInfo"><span id="chatAv"></span><span class="who-t"><b id="chatName"></b><small id="chatSub"></small></span></button>
+    <button class="ring-btn" id="chatSearchBtn" aria-label="Im Chat suchen"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg></button>
+  </header>
+  <div id="houseTabs" class="chips" hidden></div>
+  <div id="chatSearch" hidden><input id="cq" type="search" placeholder="In diesem Chat suchen" autocomplete="off"></div>
+  <div id="offline" class="bar" hidden></div>
+  <div id="msgs"></div>
+  <button class="ring-btn" id="toEnd" aria-label="Zum Ende" hidden><svg viewBox="0 0 24 24"><path d="M6 10l6 6 6-6"/></svg></button>
+  <div id="quote" hidden></div>
+  <div id="files" hidden></div>
+  <div class="composer">
+    <button class="ring-btn" id="attBtn" aria-label="Foto oder Datei anhängen"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+    <textarea id="input" rows="1" aria-label="Nachricht schreiben" placeholder="Nachricht" maxlength="4000"></textarea>
+    <button class="send" id="sendBtn" aria-label="Senden"><svg viewBox="0 0 24 24"><path d="M4 12l16-7-6 16-3-7z"/></svg></button>
+  </div>
+</section>
+
+<div id="viewer" hidden><div class="viewer-h"><button class="ring-btn" id="vClose" aria-label="Schließen"><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg></button><button class="ring-btn" id="vSave" aria-label="Speichern"><svg viewBox="0 0 24 24"><path d="M12 5v10M8 11l4 4 4-4M5 19h14"/></svg></button></div><div id="vBody"></div></div>
+
+<div id="sheet" class="sheet" hidden><div class="sheet-in"><div class="sheet-h"><b id="sheetTitle"></b><button class="ring-btn small" id="sheetClose" aria-label="Schließen"><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg></button></div><div id="sheetBody"></div></div></div>
+<div id="toast" role="status"></div>
+
+<div id="news" class="overlay" hidden><div class="news-in">
+  <div class="news-top"><span class="muted" id="newsKicker"></span><button class="ring-btn small" id="newsClose" aria-label="Schließen"><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg></button></div>
+  <div class="news-track" id="newsTrack"></div>
+  <div class="news-bottom"><div class="news-dots" id="newsDots"></div><button class="btn solid" id="newsNext">Weiter</button></div>
+</div></div>
+
+<div id="fb" class="sheet" hidden><div class="sheet-in">
+  <div class="sheet-h"><b>Feedback</b><button class="ring-btn small" id="fbClose" aria-label="Schließen"><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg></button></div>
+  <div class="fb-l">Worum geht es?</div><div class="chips" id="fbType"></div>
+  <div class="fb-l">Welcher Bereich?</div><div class="chips" id="fbArea"></div>
+  <div class="fb-l">Wie gefällt dir PlauderWerk?</div><div class="rate" id="fbRate"></div>
+  <div class="fb-l">Schnellauswahl</div><div class="chips" id="fbQuick"></div>
+  <div class="fb-l">Deine Nachricht <span class="muted">(optional)</span></div>
+  <textarea id="fbText" rows="3" placeholder="Was ist dir aufgefallen?"></textarea>
+  <label class="set fb-dev"><div class="l">Geräteinfos anhängen<small id="fbDevInfo"></small></div><span class="sw"><input type="checkbox" id="fbDev" checked><span></span></span></label>
+  <button class="btn solid wide" id="fbSend">Per Messenger teilen</button>
+</div></div>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><g id="plaudi">
+  <path d="M16 44 48 16l32 28v24a8 8 0 0 1-8 8H44L30 88V76h-6a8 8 0 0 1-8-8z"/>
+  <path class="eye" d="M38 48v5M58 48v5"/><path class="lid" d="M35 52h6M55 52h6"/>
+  <path class="mouth" d="M40 62c5 4 11 4 16 0"/><path class="flat" d="M42 64h12"/>
+  <circle class="dot" cx="70" cy="22" r="4"/>
+</g></defs></svg>
+<script src="app.js"></script>
+</body>
+</html>

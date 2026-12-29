@@ -1,0 +1,1 @@
+{"domain":"plauder_testpatch","name":"Testpatch","version":"0","documentation":"https://example.com","codeowners":[],"iot_class":"calculated","dependencies":["http"],"requirements":[]}

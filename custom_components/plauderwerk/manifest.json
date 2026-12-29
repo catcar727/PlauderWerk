@@ -1,0 +1,14 @@
+{
+  "domain": "plauderwerk",
+  "name": "PlauderWerk Push",
+  "after_dependencies": ["ha_chat"],
+  "codeowners": [],
+  "config_flow": true,
+  "dependencies": ["file_upload", "http", "mobile_app", "websocket_api"],
+  "documentation": "https://www.home-assistant.io/integrations/mobile_app",
+  "integration_type": "service",
+  "iot_class": "cloud_push",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "1.0.0"
+}
