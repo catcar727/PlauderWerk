@@ -32,12 +32,28 @@
   "options": {
     "step": {
       "init": {
+        "title": "PlauderWerk einstellen",
+        "menu_options": {
+          "browsers": "Meldungen im Browser",
+          "files": "Speicherort für Dateien"
+        }
+      },
+      "browsers": {
         "title": "Meldungen im Browser",
         "description": "Wähle zu jeder Person ihre Browser aus. Schalte dafür zuerst im Benutzerprofil des Browsers die Benachrichtigungen ein, dann erscheint er hier. Die Integration „HTML5 Push Notifications“ muss eingerichtet sein."
+      },
+      "files": {
+        "title": "Speicherort für Dateien",
+        "description": "Hier liegen die Ordner und Dateien aus der App, je Person ein eigener Bereich und einer für alle. Ein Netzlaufwerk bindest du vorher unter Einstellungen, System, Speicher als Netzwerkspeicher mit der Verwendung „Share“ ein, dann steht es hier zur Auswahl. Schon abgelegte Dateien ziehen beim Wechsel nicht mit um.",
+        "data": {
+          "files_dir": "Ordner"
+        }
       }
     },
     "error": {
-      "browser_twice": "Jeder Browser kann nur zu einer Person gehören."
+      "browser_twice": "Jeder Browser kann nur zu einer Person gehören.",
+      "folder_not_allowed": "Der Ordner muss unter /share oder /media liegen.",
+      "folder_not_writable": "In diesen Ordner kann Home Assistant nicht schreiben."
     },
     "abort": {
       "no_people": "Es gibt noch keine Person mit Benutzerkonto."

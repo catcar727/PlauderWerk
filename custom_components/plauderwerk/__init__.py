@@ -28,7 +28,7 @@ from homeassistant.helpers.network import NoURLAvailableError, get_url
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.helpers import config_validation as cv
 
-from . import browser
+from . import browser, files
 from .const import (
     APP_ID,
     CONF_FIREBASE,
@@ -53,6 +53,7 @@ class Bridge:
     """Laufzeitdaten: Firebase-Zugang und Meldungen, die auf Abholung warten."""
 
     client: FcmClient
+    files: files.Files
     messages: OrderedDict[str, dict[str, Any]] = field(default_factory=OrderedDict)
     shown: set[tuple[str, str]] = field(default_factory=set)
 
@@ -106,12 +107,14 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     hass.http.register_view(MessageView())
     websocket_api.async_register_command(hass, ws_config)
     websocket_api.async_register_command(hass, ws_unregister)
+    files.async_register(hass)
     return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: PlauderConfigEntry) -> bool:
     entry.runtime_data = Bridge(
-        FcmClient(async_get_clientsession(hass), entry.data[CONF_SERVICE_ACCOUNT])
+        FcmClient(async_get_clientsession(hass), entry.data[CONF_SERVICE_ACCOUNT]),
+        files.Files(hass, files.files_dir(entry.options)),
     )
     await browser.async_sync(hass, entry, _push_url(hass))
     return True
