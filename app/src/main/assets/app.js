@@ -17,6 +17,7 @@ const ICON = {
   house: '<svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9H4z"/></svg>',
   group: '<svg viewBox="0 0 24 24"><circle cx="9" cy="9" r="3.4"/><path d="M3 19c.6-3.6 3-5 6-5s5.400 1.400 6 5M15.500 5.900a3.200 3.200 0 0 1 0 6.200M17.500 14.400c2 .6 3.200 2.100 3.500 4.600"/></svg>',
   file: '<svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v4h4"/></svg>',
+  tray: '<svg viewBox="0 0 24 24"><path d="M4 13l3-8h10l3 8v6H4zM4 13h5c0 1.800 1.300 3 3 3s3-1.200 3-3h5"/></svg>',
   pin: '<svg viewBox="0 0 24 24"><path d="M12 21c4-5 6-8 6-11a6 6 0 0 0-12 0c0 3 2 6 6 11z"/><circle cx="12" cy="10" r="2"/></svg>'
 };
 
@@ -32,7 +33,9 @@ let quiet = null; // Ruhezeit aus HA Chat, gilt für alle Geräte dieser Person
 let reply = null, editing = null, files = [], newFrom = 0, push = {state: 'unknown'}, update = {state: 'none'};
 const conv = id => convs.find(c => c.id === id);
 const uname = id => id === HOUSE ? 'Haus' : id === me ? 'Du' : ((users.find(u => u.id === id) || {}).name || 'Unbekannt');
-const cname = c => c.is_system ? (c.personal ? 'Haus, nur für dich' : 'Haus') : c.name;
+/* Meine Ablage: ein Einzelchat, in dem nur ich selbst bin */
+const isSelf = c => !!c && !c.is_group && !c.is_system && !!me && c.other_id === me;
+const cname = c => c.is_system ? (c.personal ? 'Haus, nur für dich' : 'Haus') : isSelf(c) ? 'Meine Ablage' : c.name;
 const url = p => !p ? '' : /^https?:/.test(p) ? p : S.base + p;
 const persist = (() => { let t; return () => { clearTimeout(t); t = setTimeout(() => {
   LS.set('me', me); LS.set('users', users); LS.set('convs', convs);
@@ -101,11 +104,15 @@ async function begin(s) {
     clearInterval(pingT); pingT = setInterval(() => { if (active) call('ping', null, 10000).catch(() => {}); }, 30000);
     renderAll();
     if (cur) await sync(cur);
-    persist(); flush(); setupPush(); openPending();
+    persist(); flush(); setupPush(); openPending(); ensureSelf();
   } catch (e) {
     if (e.code === 'unknown_command') return noAccess('In deinem Home Assistant fehlt die Erweiterung HA Chat.');
     if (s === ws) s.close();
   }
+}
+async function ensureSelf() {
+  if (convs.some(isSelf)) return;
+  try { const c = (await call('plauderwerk/self_chat')).conversation; if (!conv(c.id)) convs.push(c); renderList(); persist(); } catch (e) {} // ältere Erweiterung: dann gibt es die Ablage noch nicht
 }
 let blocked = '';
 function noAccess(t) { blocked = t; renderStatus(); }
@@ -248,19 +255,19 @@ const mmss = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart
 const kind = a => { const m = (a && a.mime) || ''; if (isVoice(a)) return 'Sprachnachricht'; return m.startsWith('image/') ? 'Foto' : m.startsWith('video/') ? 'Video' : m.startsWith('audio/') ? 'Audio' : 'Datei'; };
 const stripHouse = (t, c) => c && c.is_system ? String(t || '').replace(/^@haus\s+/i, '') : t || '';
 function preview(m, c) {
-  if (!m) return 'Noch keine Nachrichten';
+  if (!m) return isSelf(c) ? 'Nachrichten und Dateien nur für dich' : 'Noch keine Nachrichten';
   if (m.deleted) return 'Nachricht gelöscht';
   let t = stripHouse(m.text, c);
   if (m.attachment) t = kind(m.attachment) + (t ? ': ' + t : '');
   else if (m.location) t = 'Standort'; else if (m.poll) t = 'Umfrage: ' + t;
-  const who = m.sender_id === me ? 'Du: ' : c && c.is_group && m.sender_id !== HOUSE ? m.sender_name.split(' ')[0] + ': ' : '';
+  const who = isSelf(c) ? '' : m.sender_id === me ? 'Du: ' : c && c.is_group && m.sender_id !== HOUSE ? m.sender_name.split(' ')[0] + ': ' : '';
   return who + t;
 }
 const linkify = t => esc(t).replace(/https?:\/\/[^\s<]+/g, u => { const e = u.match(/(?:[.,;:!?)]|&quot;|&#39;)+$/), c = e ? u.slice(0, -e[0].length) : u; return '<a href="#" data-url="' + c + '">' + c + '</a>' + (e ? e[0] : ''); });
 const NUM = ['Keine', 'Eine', 'Zwei', 'Drei', 'Vier', 'Fünf', 'Sechs', 'Sieben', 'Acht', 'Neun', 'Zehn', 'Elf', 'Zwölf'];
 function avatar(c, s) {
-  const inner = c.is_system ? ICON.house : c.is_group ? ICON.group : esc((c.name || '?').trim().charAt(0).toUpperCase());
-  return `<span class="av${s ? ' s' : ''}">${inner}${c.picture && !c.is_system ? `<img src="${esc(url(c.picture))}" alt="">` : ''}</span>`;
+  const inner = c.is_system ? ICON.house : c.is_group ? ICON.group : isSelf(c) ? ICON.tray : esc((c.name || '?').trim().charAt(0).toUpperCase());
+  return `<span class="av${s ? ' s' : ''}">${inner}${c.picture && !c.is_system && !isSelf(c) ? `<img src="${esc(url(c.picture))}" alt="">` : ''}</span>`;
 }
 document.addEventListener('error', e => { if (e.target.tagName === 'IMG' && e.target.closest('.av')) e.target.remove(); }, true);
 
@@ -287,13 +294,14 @@ function rowHtml(c) {
     `<span class="r"><span class="t">${m ? esc(shortTime(m.created_at)) : ''}</span>${c.unread ? `<span class="cnt${muted(c) ? ' mute' : ''}" aria-label="${c.unread} ungelesen">${c.unread > 99 ? '99+' : c.unread}</span>` : ''}</span></button>`;
 }
 /* Einzelchats ohne sichtbare Nachricht stehen nicht in der Liste. Schreibt jemand, sind sie wieder da. */
-const listed = c => c.is_group || c.is_system || c.last_message || c.unread || drafts.has(c.id) || outbox.some(o => o.conv === c.id);
+const listed = c => isSelf(c) || c.is_group || c.is_system || c.last_message || c.unread || drafts.has(c.id) || outbox.some(o => o.conv === c.id);
+const selfFirst = l => l.filter(isSelf).concat(l.filter(c => !isSelf(c)));
 function renderList() {
   const q = query.trim().toLowerCase();
-  let h = convs.filter(c => !q ? listed(c) : cname(c).toLowerCase().includes(q) || c.members.some(m => m.user_id !== me && m.name.toLowerCase().includes(q))).map(rowHtml).join('');
+  let h = selfFirst(convs).filter(c => !q ? listed(c) : cname(c).toLowerCase().includes(q) || c.members.some(m => m.user_id !== me && m.name.toLowerCase().includes(q))).map(rowHtml).join('');
   if (q) {
     if (h) h = '<div class="lab">Chats</div>' + h;
-    if (found && found.length) h += '<div class="lab">Nachrichten</div>' + found.map(m => `<button class="row" data-c="${m.conversation_id}" data-m="${m.id}"><span class="m"><span class="n" style="display:block">${esc(m.conversation_is_system ? 'Haus' : m.conversation_name)}</span><span class="p" style="display:block">${esc(preview(m, {is_group: true, is_system: m.conversation_is_system}))}</span></span><span class="r"><span class="t">${esc(shortTime(m.created_at))}</span></span></button>`).join('');
+    if (found && found.length) h += '<div class="lab">Nachrichten</div>' + found.map(m => `<button class="row" data-c="${m.conversation_id}" data-m="${m.id}"><span class="m"><span class="n" style="display:block">${esc(m.conversation_is_system ? 'Haus' : isSelf(conv(m.conversation_id)) ? 'Meine Ablage' : m.conversation_name)}</span><span class="p" style="display:block">${esc(preview(m, {is_group: true, is_system: m.conversation_is_system}))}</span></span><span class="r"><span class="t">${esc(shortTime(m.created_at))}</span></span></button>`).join('');
     if (!h) h = `<div class="empty">${online ? 'Nichts gefunden.' : 'Ohne Verbindung durchsuche ich nur die Namen.'}</div>`;
   } else if (!h) h = `<div class="empty">${everOnline ? 'Noch keine Chats. Tippe oben auf das Plus.' : 'Deine Chats erscheinen, sobald die Verbindung steht.'}</div>`;
   $('#list').innerHTML = h;
@@ -344,9 +352,9 @@ function lastSeen(c) {
 }
 function renderHead() {
   if (!cur) return; const c = conv(cur); if (!c) return;
-  $('#chatName').textContent = c.is_system ? 'Haus' : c.name; $('#chatAv').innerHTML = avatar(c, true);
+  $('#chatName').textContent = c.is_system ? 'Haus' : cname(c); $('#chatAv').innerHTML = avatar(c, true);
   const t = typing.get(cur), s = $('#chatSub'); s.classList.toggle('typing', !!t);
-  s.textContent = t ? (c.is_group && !c.is_system ? t.name + ' schreibt' : 'schreibt gerade') : !online ? 'nicht verbunden' : c.is_system ? 'Meldungen und Fragen' : c.is_group ? c.members.map(m => m.user_id === me ? 'Du' : m.name.split(' ')[0]).join(', ') : lastSeen(c);
+  s.textContent = t ? (c.is_group && !c.is_system ? t.name + ' schreibt' : 'schreibt gerade') : !online ? 'nicht verbunden' : c.is_system ? 'Meldungen und Fragen' : c.is_group ? c.members.map(m => m.user_id === me ? 'Du' : m.name.split(' ')[0]).join(', ') : isSelf(c) ? 'nur für dich' : lastSeen(c);
   s.hidden = !s.textContent;
   const hs = convs.filter(x => x.is_system).sort((a, b) => a.personal - b.personal), ht = $('#houseTabs');
   ht.hidden = !(c.is_system && hs.length > 1);
@@ -429,7 +437,7 @@ function renderMsgs(mode) {
   const c = conv(cur); if (!c) return;
   const l = chatHits || cached(cur), top = box.scrollTop, height = box.scrollHeight;
   const parts = [['push', '<div class="push"></div>']], add = (k, x) => parts.push([k, x]); let day = 0, prev = null, marked = false;
-  if (!l.length && !outbox.some(o => o.conv === cur)) add('empty', `<div class="empty">${chatHits ? 'Nichts gefunden.' : c.is_system ? 'Hier meldet sich dein Haus. Du kannst es auch etwas fragen.' : 'Schreib die erste Nachricht.'}</div>`);
+  if (!l.length && !outbox.some(o => o.conv === cur)) add('empty', `<div class="empty">${chatHits ? 'Nichts gefunden.' : c.is_system ? 'Hier meldet sich dein Haus. Du kannst es auch etwas fragen.' : isSelf(c) ? 'Schick dir selbst Nachrichten, Fotos und Dateien. Aus anderen Chats holst du etwas hierher, indem du es gedrückt hältst.' : 'Schreib die erste Nachricht.'}</div>`);
   const readers = c.members.filter(m => m.user_id !== me);
   for (const m of l) {
     const d = dayNo(m.created_at * 1000); if (d !== day) { day = d; prev = null; add('d' + d, `<div class="day">${esc(dayName(m.created_at))}</div>`); }
@@ -438,7 +446,7 @@ function renderMsgs(mode) {
     const read = out && readers.length && readers.every(r => (r.last_read || 0) >= m.id);
     add('m' + m.id, `<div class="b ${out ? 'out' : 'in'}${cont ? ' cont' : ''}${m.deleted ? ' gone' : ''}${m.sender_id === HOUSE ? ' house' : ''}${flash === m.id ? ' flash' : ''}" data-id="${m.id}">` +
       (!out && c.is_group && !cont ? `<div class="who">${esc(uname(m.sender_id) === 'Unbekannt' ? m.sender_name : uname(m.sender_id))}</div>` : '') + body(m, c) +
-      `<div class="meta">${m.edited_at && !m.deleted ? 'bearbeitet · ' : ''}${hm(m.created_at)}${out && !m.deleted && !c.is_system ? (read ? ' · gelesen' : ' · gesendet') : ''}</div></div>`);
+      `<div class="meta">${m.edited_at && !m.deleted ? 'bearbeitet · ' : ''}${hm(m.created_at)}${out && !m.deleted && !c.is_system && !isSelf(c) ? (read ? ' · gelesen' : ' · gesendet') : ''}</div></div>`);
     prev = m;
   }
   if (!chatHits) for (const o of outbox) if (o.conv === cur) {
@@ -526,18 +534,20 @@ function msgSheet(m) {
     '<button class="act" data-a="reply">Antworten</button>' + (m.text ? '<button class="act" data-a="copy">Text kopieren</button>' : '') +
     (m.attachment ? '<button class="act" data-a="keep">In Ordner ablegen</button><button class="act" data-a="save">Auf dem Handy speichern</button>' : '') + (own && m.text && !m.poll ? '<button class="act" data-a="edit">Bearbeiten</button>' : '') +
     (m.poll && m.poll.can_close && !pollOver(m.poll) ? '<button class="act" data-a="close">Umfrage beenden</button>' : '') +
-    '<button class="act" data-a="hide">Nur bei mir ausblenden</button>' + (own ? '<button class="act red" data-a="del">Für alle löschen</button>' : ''), t => {
+    (!isSelf(c) && !m.poll && !m.deleted && convs.some(isSelf) ? '<button class="act" data-a="self">In Meine Ablage</button>' : '') +
+    (isSelf(c) ? '' : '<button class="act" data-a="hide">Nur bei mir ausblenden</button>') + (own ? `<button class="act red" data-a="del">${isSelf(c) ? 'Löschen' : 'Für alle löschen'}</button>` : ''), t => {
     const e = t.closest('[data-e]'); if (e) { closeSheet(); return react(m, e.dataset.e); }
     const a = t.closest('[data-a]'); if (!a) return; closeSheet();
     switch (a.dataset.a) {
       case 'reply': reply = {id: m.id, who: uname(m.sender_id), text: stripHouse(m.text, c) || (m.attachment ? kind(m.attachment) : 'Standort')}; editing = null; renderQuote(); return $('#input').focus();
       case 'copy': N.copy(stripHouse(m.text, c)); return;
+      case 'self': return selfSheet(m);
       case 'keep': return keepSheet(m.attachment);
       case 'save': return N.download(url(m.attachment.url), m.attachment.filename, m.attachment.mime || '');
       case 'edit': editing = m; reply = null; $('#input').value = stripHouse(m.text, c); grow(); renderQuote(); return $('#input').focus();
       case 'close': return confirmSheet('Danach kann niemand mehr abstimmen. Das Ergebnis bleibt sichtbar.', 'Umfrage beenden', () => call('ha_chat/poll_close', {message_id: m.id}).catch(fail));
       case 'hide': return confirmSheet('Diese Nachricht verschwindet nur bei dir.', 'Ausblenden', () => call('ha_chat/hide', {message_id: m.id}).catch(fail));
-      case 'del': return confirmSheet('Die Nachricht wird bei allen gelöscht. Das lässt sich nicht rückgängig machen.', 'Löschen', () => call('ha_chat/delete', {message_id: m.id}).catch(fail));
+      case 'del': return confirmSheet((isSelf(c) ? 'Die Nachricht wird gelöscht.' : 'Die Nachricht wird bei allen gelöscht.') + ' Das lässt sich nicht rückgängig machen.', 'Löschen', () => call('ha_chat/delete', {message_id: m.id}).catch(fail));
     }
   });
 }
@@ -778,6 +788,7 @@ $('#newBtn').addEventListener('click', () => {
 $('#chatInfo').addEventListener('click', () => infoSheet(conv(cur)));
 function infoSheet(c) {
   if (!c) return; const grp = c.is_group && !c.is_system;
+  if (isSelf(c)) return openSheet(cname(c), '<p>Hier schreibst nur du, und nur du siehst den Chat. Fotos und Dateien hältst du gedrückt, um sie unter „Dateien“ in einen Ordner zu legen.</p><button class="act red" data-a="del">Ablage leeren</button>', t => { if (t.closest('[data-a]')) deleteSheet(c); });
   const rest = users.filter(u => !c.members.some(m => m.user_id === u.id));
   openSheet(cname(c), (muted(c) ? '<button class="act" data-mute="off">Stummschaltung aufheben</button>' : '<button class="act" data-mute="8h">8 Stunden stummschalten</button><button class="act" data-mute="1w">Eine Woche stummschalten</button><button class="act" data-mute="always">Immer stummschalten</button>') +
     (c.is_group ? `<div class="fb-l">Mitglieder</div>` + c.members.map(m => `<div class="pick">${avatar({name: m.name, picture: m.picture}, true)}<span>${esc(m.user_id === me ? 'Du' : m.name)}</span></div>`).join('') : '') +
@@ -799,7 +810,20 @@ function forgetChat(id) {
   drafts.delete(id); outbox.filter(o => o.conv === id).forEach(dropOut);
   msgs.set(id, []); LS.del('m_' + id); N.clearNotif(id); return open;
 }
+function selfSheet(m) {
+  openSheet('In Meine Ablage', '<button class="act" data-a="copy">Kopieren<small>Die Nachricht bleibt auch in diesem Chat.</small></button>' +
+    '<button class="act" data-a="move">Verschieben<small>Die Nachricht verschwindet danach bei dir aus diesem Chat. Die anderen sehen sie dort weiter.</small></button>', async t => {
+    const a = t.closest('[data-a]'), to = convs.find(isSelf); if (!a || !to) return; closeSheet();
+    try {
+      const r = await call('ha_chat/forward', {message_id: m.id, conversation_ids: [to.id]}, 60000);
+      if (r && r.count === 0) return toast('Diese Nachricht lässt sich nicht ablegen.');
+      if (a.dataset.a === 'move') await call('ha_chat/hide', {message_id: m.id});
+      toast(a.dataset.a === 'move' ? 'In Meine Ablage verschoben.' : 'In Meine Ablage kopiert.');
+    } catch (e) { fail(e); }
+  });
+}
 function deleteSheet(c) {
+  if (isSelf(c)) return confirmSheet('Alle Nachrichten, Fotos und Dateien in Meine Ablage werden gelöscht. Was du unter „Dateien“ abgelegt hast, bleibt. Das lässt sich nicht rückgängig machen.', 'Alles löschen', () => removeChat(c, 'delete_conversation').then(ensureSelf));
   const grp = c.is_group, mine = c.created_by === me, last = c.members.length < 2, n = '„' + cname(c) + '“';
   const forMe = !grp ? 'Der Chat verschwindet nur bei dir. Schreibt ihr euch wieder, beginnt er leer.' :
     last ? 'Du bist allein in der Gruppe. Sie wird mit allen Nachrichten gelöscht.' :
@@ -818,7 +842,7 @@ async function removeChat(c, cmd) {
   try {
     await call('ha_chat/' + cmd, {conversation_id: c.id}); forgetChat(c.id);
     if (cmd === 'clear_history') { c.last_message = null; c.unread = 0; } else { convs = convs.filter(x => x.id !== c.id); msgs.delete(c.id); }
-    persist(); renderList(); toast(c.is_group ? 'Die Gruppe ist gelöscht.' : 'Der Chat ist gelöscht.');
+    persist(); renderList(); toast(c.is_group ? 'Die Gruppe ist gelöscht.' : isSelf(c) ? 'Deine Ablage ist leer.' : 'Der Chat ist gelöscht.');
   } catch (e) { fail(e); } finally { gone.delete(c.id); }
 }
 
@@ -837,7 +861,7 @@ function openPending() {
   if (pendingChat && conv(pendingChat)) { const c = pendingChat; pendingChat = 0; closeOverlays(); return openChat(c); }
   if (pendingShare && convs.length && S.loggedIn) {
     const s = pendingShare; pendingShare = null; closeOverlays(); if (s.error) toast(s.error);
-    openSheet('Teilen mit', convs.filter(c => !c.is_system).concat(convs.filter(c => c.is_system)).map(c => `<button class="pick" data-u="${c.id}">${avatar(c, true)}<span>${esc(cname(c))}</span></button>`).join(''), t => {
+    openSheet('Teilen mit', selfFirst(convs).filter(c => !c.is_system).concat(convs.filter(c => c.is_system)).map(c => `<button class="pick" data-u="${c.id}">${avatar(c, true)}<span>${esc(cname(c))}</span></button>`).join(''), t => {
       const u = t.closest('[data-u]'); if (!u) return; closeSheet(); openChat(+u.dataset.u); files = s.files || []; if (s.text) inp.value = s.text; renderFiles(); grow();
     });
   }
@@ -1072,6 +1096,7 @@ const INTRO = [
   {art: 'feedback', t: 'Halten für mehr', p: 'Halte eine Nachricht gedrückt, um zu antworten, zu reagieren, zu bearbeiten oder zu löschen. Dein Feedback ist unten nur einen Tipp entfernt.'}
 ];
 const NEWS = [
+  {v: '1.9', art: 'ordner', t: 'Meine Ablage', p: 'Ganz oben in der Chatliste steht jetzt „Meine Ablage“, ein Chat nur für dich. Schick dir dort selbst Nachrichten, Fotos und Dateien. Hältst du in einem anderen Chat eine Nachricht gedrückt, kopierst oder verschiebst du sie dorthin.'},
   {v: '1.8', art: 'ordner', t: 'Dateien in Ordnern ablegen', p: 'Halte im Chat ein Foto oder eine Datei gedrückt und wähle „In Ordner ablegen“. Unter „Dateien“ findest du alles wieder: in einem Bereich nur für dich und einem gemeinsamen. Dort legst du Ordner an und lädst auch Dateien vom Handy hoch.'},
   {v: '1.7', art: 'umfrage', t: 'Umfragen und Standort', p: 'Tippe im Chat auf das Plus oder halte den Senden-Knopf gedrückt. Dort erstellst du Umfragen und Abstimmungen und schickst einmalig deinen Standort. Abgestimmt wird direkt im Chat.'},
   {v: '1.6', art: 'mikro', t: 'Sprachnachrichten und Videos', p: 'Tippe im Chat auf das Mikrofon, sprich und tippe auf Senden. Videos nimmst du über das Plus auf, bis zu drei Minuten. Die App verkleinert sie vor dem Senden und entfernt den Aufnahmeort.'},

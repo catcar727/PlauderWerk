@@ -28,7 +28,7 @@ from homeassistant.helpers.network import NoURLAvailableError, get_url
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.helpers import config_validation as cv
 
-from . import browser, files
+from . import browser, files, selfchat
 from .const import (
     APP_ID,
     CONF_FIREBASE,
@@ -108,6 +108,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     websocket_api.async_register_command(hass, ws_config)
     websocket_api.async_register_command(hass, ws_unregister)
     files.async_register(hass)
+    selfchat.async_register(hass)
     return True
 
 

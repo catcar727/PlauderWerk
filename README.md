@@ -11,6 +11,9 @@ Voraussetzung in Home Assistant ist die Erweiterung [HA Chat](https://github.com
 ## Ändern und veröffentlichen
 Updates laufen nur über Google Play. Der ganze Ablauf steht in [CLAUDE.md](CLAUDE.md).
 
+## Meine Ablage
+Ein Chat nur mit sich selbst. Die Erweiterung legt ihn je Person beim ersten Öffnen der App in HA Chat an (`selfchat.py`).
+
 ## Dateien
 Abgelegte Dateien liegen in Home Assistant unter `/share/PlauderWerk`: je Person ein Ordner und `Gemeinsam` für alle.
 Ein Netzlaufwerk wird in Home Assistant als Netzwerkspeicher (Verwendung „Share“) eingebunden und dann unter
