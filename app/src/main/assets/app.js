@@ -315,7 +315,7 @@ function renderStatus() {
   renderHero(); const o = $('#offline'); o.hidden = online || !(everOnline || retry > 1);
   o.textContent = 'Keine Verbindung. Nachrichten werden nachgesendet.'; renderHead();
 }
-function renderAll() { renderList(); renderStatus(); if (cur) { renderHead(); renderMsgs('keep'); } if (view === 'set') renderSettings(); }
+function renderAll() { renderList(); renderStatus(); if (cur) { renderHead(); renderMsgs('keep'); } if (view === 'set') renderSettings(); if (view === 'files') loadFiles(true); }
 
 /* ---------- Chat ---------- */
 const box = $('#msgs');
@@ -524,7 +524,7 @@ function msgSheet(m) {
   const own = m.sender_id === me, c = conv(cur), mineRe = new Set((m.reactions || []).filter(r => r.user_id === me).map(r => r.emoji));
   openSheet('Nachricht', `<div class="emo">${reactions.map(r => `<button data-e="${esc(r)}" class="${mineRe.has(r) ? 'me' : ''}" aria-label="Mit ${esc(r)} reagieren">${esc(r)}</button>`).join('')}</div>` +
     '<button class="act" data-a="reply">Antworten</button>' + (m.text ? '<button class="act" data-a="copy">Text kopieren</button>' : '') +
-    (m.attachment ? '<button class="act" data-a="save">Anhang speichern</button>' : '') + (own && m.text && !m.poll ? '<button class="act" data-a="edit">Bearbeiten</button>' : '') +
+    (m.attachment ? '<button class="act" data-a="keep">In Ordner ablegen</button><button class="act" data-a="save">Auf dem Handy speichern</button>' : '') + (own && m.text && !m.poll ? '<button class="act" data-a="edit">Bearbeiten</button>' : '') +
     (m.poll && m.poll.can_close && !pollOver(m.poll) ? '<button class="act" data-a="close">Umfrage beenden</button>' : '') +
     '<button class="act" data-a="hide">Nur bei mir ausblenden</button>' + (own ? '<button class="act red" data-a="del">Für alle löschen</button>' : ''), t => {
     const e = t.closest('[data-e]'); if (e) { closeSheet(); return react(m, e.dataset.e); }
@@ -532,6 +532,7 @@ function msgSheet(m) {
     switch (a.dataset.a) {
       case 'reply': reply = {id: m.id, who: uname(m.sender_id), text: stripHouse(m.text, c) || (m.attachment ? kind(m.attachment) : 'Standort')}; editing = null; renderQuote(); return $('#input').focus();
       case 'copy': N.copy(stripHouse(m.text, c)); return;
+      case 'keep': return keepSheet(m.attachment);
       case 'save': return N.download(url(m.attachment.url), m.attachment.filename, m.attachment.mime || '');
       case 'edit': editing = m; reply = null; $('#input').value = stripHouse(m.text, c); grow(); renderQuote(); return $('#input').focus();
       case 'close': return confirmSheet('Danach kann niemand mehr abstimmen. Das Ergebnis bleibt sichtbar.', 'Umfrage beenden', () => call('ha_chat/poll_close', {message_id: m.id}).catch(fail));
@@ -746,11 +747,12 @@ box.addEventListener('input', e => { const v = e.target.closest('[data-vo]'); if
 let shown = null;
 function openViewer(m, k) {
   stopVoice();
-  shown = m.attachment; const u = esc(url(shown.url));
+  shown = m.attachment; $('#vKeep').hidden = !shown.id; const u = esc(url(shown.url));
   $('#vBody').innerHTML = k === 'img' ? `<img src="${u}" alt="Foto">` : `<video src="${u}" controls autoplay playsinline></video>`; $('#viewer').hidden = false;
 }
 const closeViewer = () => { $('#viewer').hidden = true; $('#vBody').innerHTML = ''; };
 $('#vClose').addEventListener('click', closeViewer);
+$('#vKeep').addEventListener('click', () => { const a = shown; closeViewer(); keepSheet(a); });
 $('#vSave').addEventListener('click', () => N.download(url(shown.url), shown.filename, shown.mime || ''));
 $('#vBody').addEventListener('click', e => { if (e.target.tagName === 'IMG') e.target.classList.toggle('zoom'); });
 
@@ -1011,7 +1013,7 @@ window.onUpdate = r => {
   if (view === 'set') renderSettings();
 };
 $('#updateBar').addEventListener('click', e => { const b = e.target.closest('[data-u]'); if (b) b.dataset.u === 'i' ? N.installUpdate() : N.loadUpdate(); });
-const PRIVACY = '<div class="ds"><h4>Kurz gesagt</h4><ul><li>Keine Werbung, kein Tracking, keine Analyse.</li><li>Alle Nachrichten und Bilder liegen auf eurem Home Assistant. Wer dort Administrator ist, könnte sie lesen.</li></ul><h4>Was das Handy verlässt</h4><ul><li>Nachrichten, Bilder und dein Anzeigename gehen an euren Home Assistant.</li><li>Für Push bekommt Google (Firebase) eine Geräte-Kennung und das Signal „neue Nachricht“ mit einer Zufallsnummer und der Nummer des Chats. Den Text holt die App danach direkt von eurem Home Assistant.</li><li>Google Play liefert die Updates.</li></ul><h4>Auf dem Handy</h4><ul><li>Die letzten Nachrichten, damit du sie ohne Netz lesen kannst, und dein Zugang, verschlüsselt. Beim Abmelden wird beides entfernt.</li><li>Fotos werden vor dem Senden verkleinert. Ort und Kameradaten werden dabei entfernt.</li><li>Das Mikrofon nutzt die App nur, während du eine Sprachnachricht aufnimmst. Aufgenommene Videos werden verkleinert, der Aufnahmeort wird entfernt.</li><li>Den Standort fragt die App nur ab, wenn du ihn senden willst. Er geht einmalig an euren Home Assistant, nie im Hintergrund. Tippst du auf einen Standort, öffnet ihn deine Karten-App.</li><li>Ein eigenes Hintergrundbild bleibt auf dem Handy und wird beim Abmelden gelöscht.</li></ul></div>';
+const PRIVACY = '<div class="ds"><h4>Kurz gesagt</h4><ul><li>Keine Werbung, kein Tracking, keine Analyse.</li><li>Alle Nachrichten und Bilder liegen auf eurem Home Assistant. Wer dort Administrator ist, könnte sie lesen.</li></ul><h4>Was das Handy verlässt</h4><ul><li>Nachrichten, Bilder und dein Anzeigename gehen an euren Home Assistant.</li><li>Für Push bekommt Google (Firebase) eine Geräte-Kennung und das Signal „neue Nachricht“ mit einer Zufallsnummer und der Nummer des Chats. Den Text holt die App danach direkt von eurem Home Assistant.</li><li>Google Play liefert die Updates.</li></ul><h4>Dateien</h4><ul><li>Was du unter „Dateien“ ablegst, liegt als gewöhnliche Datei auf eurem Home Assistant oder dem Netzlaufwerk, das dort eingestellt ist. „Nur für mich“ zeigt die App nur dir. Wer direkten Zugriff auf diesen Speicher hat, kann aber alles darin öffnen.</li></ul><h4>Auf dem Handy</h4><ul><li>Die letzten Nachrichten, damit du sie ohne Netz lesen kannst, und dein Zugang, verschlüsselt. Beim Abmelden wird beides entfernt.</li><li>Fotos werden vor dem Senden verkleinert. Ort und Kameradaten werden dabei entfernt.</li><li>Das Mikrofon nutzt die App nur, während du eine Sprachnachricht aufnimmst. Aufgenommene Videos werden verkleinert, der Aufnahmeort wird entfernt.</li><li>Den Standort fragt die App nur ab, wenn du ihn senden willst. Er geht einmalig an euren Home Assistant, nie im Hintergrund. Tippst du auf einen Standort, öffnet ihn deine Karten-App.</li><li>Ein eigenes Hintergrundbild bleibt auf dem Handy und wird beim Abmelden gelöscht.</li></ul></div>';
 const DOUBLE = '<div class="ds"><p>Ist auf dem Handy auch die Home-Assistant-App installiert, meldet sie neue Nachrichten ebenfalls. So schaltest du das dort ab:</p><ul><li>Öffne die Android-Einstellungen, dann „Apps“, dann „Home Assistant“.</li><li>Tippe auf „Benachrichtigungen“ und dann auf die Kategorien.</li><li>Schalte „Chat“ aus. Andere Meldungen von Home Assistant kommen weiter an.</li></ul></div>';
 const LICENSES = '<div class="ds"><ul><li>HA Chat von uh-si, MIT-Lizenz (läuft in Home Assistant)</li><li>Firebase Cloud Messaging und AndroidX mit Media3, Apache-Lizenz 2.0</li><li>Google Play In-App Updates, Play Core Software Development Kit Terms of Service</li><li>Schrift Manrope, SIL Open Font License 1.1</li></ul></div>';
 
@@ -1031,7 +1033,7 @@ window.onLogin = r => {
   S = JSON.parse(N.state()); blocked = ''; retry = 0; everOnline = false; $('#login').hidden = true; $('#app').hidden = false; show('chats'); renderAll(); connect();
   if (!S.notif) N.requestNotif();
 };
-function wipeCache() { Object.keys(localStorage).filter(k => k.startsWith('pw_') && !['pw_newsSeen'].includes(k)).forEach(k => localStorage.removeItem(k)); outbox.forEach(o => o.file && N.dropFile(o.file.id)); convs = []; outbox = []; users = []; msgs.clear(); more.clear(); drafts.clear(); votes.clear(); pollNew = null; bgReset(); }
+function wipeCache() { Object.keys(localStorage).filter(k => k.startsWith('pw_') && !['pw_newsSeen'].includes(k)).forEach(k => localStorage.removeItem(k)); outbox.forEach(o => o.file && N.dropFile(o.file.id)); convs = []; outbox = []; users = []; msgs.clear(); more.clear(); drafts.clear(); votes.clear(); pollNew = null; bgReset(); fat = {area: 'me', path: ''}; fdata = null; fups = []; }
 async function logout() {
   if (S.webhook && online) try { await call('plauderwerk/unregister', {webhook_id: S.webhook}, 6000); } catch (e) {}
   S.loggedIn = false; const s = ws; ws = null; online = false; clearTimeout(retryT); clearInterval(pingT); if (s) s.close();
@@ -1043,7 +1045,7 @@ function show(v) {
   if (v === 'fb') return openFeedback();
   if (v === 'house') { const h = convs.filter(c => c.is_system).sort((a, b) => (b.unread > 0) - (a.unread > 0) || a.personal - b.personal)[0]; return h ? openChat(h.id) : toast('Der Haus-Kanal erscheint, sobald die Verbindung steht.'); }
   view = v; $$('.view').forEach(e => e.classList.toggle('active', e.id === 'v-' + v)); $$('#nav button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
-  applyBg(); if (v === 'set') renderSettings(); else renderList();
+  applyBg(); if (v === 'set') renderSettings(); else if (v === 'files') loadFiles(); else renderList();
 }
 $('#nav').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b) show(b.dataset.v); });
 
@@ -1060,6 +1062,7 @@ const ART = {
   offline: '<svg viewBox="0 0 200 200"><path class="m" d="M52 82a68 68 0 0 1 96 0M70 102a42 42 0 0 1 60 0"/><circle class="ft" cx="100" cy="128" r="4"/><path class="a" d="M58 52l84 96"/><g class="float"><path d="M84 160h32M108 152l8 8-8 8"/></g></svg>',
   feedback: '<svg viewBox="0 0 200 200"><path d="M46 52h108a14 14 0 0 1 14 14v52a14 14 0 0 1-14 14H96l-30 24v-24H46a14 14 0 0 1-14-14V66a14 14 0 0 1 14-14z"/><path class="m" d="M60 80h80M60 98h52"/><circle class="fa pulse" cx="150" cy="58" r="6"/></svg>'
 };
+ART.ordner = '<svg viewBox="0 0 200 200"><path d="M34 66a12 12 0 0 1 12-12h32l14 16h62a12 12 0 0 1 12 12v58a12 12 0 0 1-12 12H46a12 12 0 0 1-12-12z"/><path class="m" d="M34 90h132"/><g class="float"><path class="a" d="M100 104v30M88 123l12 12 12-12"/></g></svg>';
 const INTRO = [
   {art: 'hello', t: 'Willkommen bei PlauderWerk', p: 'Hier schreibt ihr euch Nachrichten, einzeln oder in Gruppen, mit Fotos, Videos und Sprachnachrichten. Plaudi zeigt dir auf der Startseite, ob es etwas Neues gibt.'},
   {art: 'home', t: 'Alles bleibt zu Hause', p: 'Eure Nachrichten liegen auf eurem eigenen Home Assistant und nicht bei einem Anbieter.'},
@@ -1069,6 +1072,7 @@ const INTRO = [
   {art: 'feedback', t: 'Halten für mehr', p: 'Halte eine Nachricht gedrückt, um zu antworten, zu reagieren, zu bearbeiten oder zu löschen. Dein Feedback ist unten nur einen Tipp entfernt.'}
 ];
 const NEWS = [
+  {v: '1.8', art: 'ordner', t: 'Dateien in Ordnern ablegen', p: 'Halte im Chat ein Foto oder eine Datei gedrückt und wähle „In Ordner ablegen“. Unter „Dateien“ findest du alles wieder: in einem Bereich nur für dich und einem gemeinsamen. Dort legst du Ordner an und lädst auch Dateien vom Handy hoch.'},
   {v: '1.7', art: 'umfrage', t: 'Umfragen und Standort', p: 'Tippe im Chat auf das Plus oder halte den Senden-Knopf gedrückt. Dort erstellst du Umfragen und Abstimmungen und schickst einmalig deinen Standort. Abgestimmt wird direkt im Chat.'},
   {v: '1.6', art: 'mikro', t: 'Sprachnachrichten und Videos', p: 'Tippe im Chat auf das Mikrofon, sprich und tippe auf Senden. Videos nimmst du über das Plus auf, bis zu drei Minuten. Die App verkleinert sie vor dem Senden und entfernt den Aufnahmeort.'},
   {v: '1.5', art: 'bild', t: 'Dein eigener Hintergrund', p: 'In den Einstellungen unter Darstellung wählst du aus sechs Vorlagen, mischst Farbe und Muster selbst oder nimmst ein eigenes Foto. Chats und Startseite können je einen eigenen Hintergrund haben.'},
@@ -1167,6 +1171,7 @@ window.onBack = () => {
   if (!$('#fb').hidden) { closeFeedback(); return true; }
   if (!$('#login').hidden) return false;
   if (cur) { if (!$('#chatSearch').hidden) { $('#chatSearchBtn').click(); return true; } leaveChat(); return true; }
+  if (view === 'files' && fat.path) { $('#fUp').click(); return true; }
   if (view !== 'chats') { show('chats'); return true; }
   if (!$('#searchBox').hidden) { $('#searchBtn').click(); return true; }
   return false;

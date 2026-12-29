@@ -62,7 +62,10 @@ final class Outbox {
     }
 
     /** Übernimmt eine Datei. Fotos werden verkleinert, Ort und Kameradaten fallen dabei weg. */
-    JSONObject add(Uri u) throws Exception {
+    JSONObject add(Uri u) throws Exception { return add(u, false); }
+
+    /** Mit raw bleibt auch ein Foto genau so, wie es ist. */
+    JSONObject add(Uri u, boolean raw) throws Exception {
         String mime = c.getContentResolver().getType(u), name = "Datei";
         long size = -1;
         if ("content".equals(u.getScheme())) try (Cursor q = c.getContentResolver().query(u, new String[]{OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE}, null, null, null)) {
@@ -74,7 +77,7 @@ final class Outbox {
         File f = file(id);
         String thumb = null;
         try {
-            if (mime.startsWith("image/") && !mime.equals("image/gif") && !mime.contains("svg")) {
+            if (!raw && mime.startsWith("image/") && !mime.equals("image/gif") && !mime.contains("svg")) {
                 Bitmap b = ImageDecoder.decodeBitmap(ImageDecoder.createSource(c.getContentResolver(), u), (d, info, s) -> {
                     d.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
                     int w = info.getSize().getWidth(), h = info.getSize().getHeight(), m = Math.max(w, h);

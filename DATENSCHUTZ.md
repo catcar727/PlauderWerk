@@ -8,6 +8,7 @@ Stand: 29. Dezember 2026 · gilt für die Android-App PlauderWerk (de.hitzler.pl
 
 ## Was die App überträgt
 - **An deinen Home Assistant:** Nachrichten, Fotos, Videos, Sprachnachrichten, Dateien, Umfragen und deine Stimmen, deinen Standort (nur wenn du ihn sendest), Lesestatus, Online-Status sowie Hersteller, Modell und Android-Version des Handys für die Push-Anmeldung. Wer dort Administrator ist, kann die Nachrichten lesen.
+- **In den Dateibereich:** Was du unter „Dateien“ ablegst oder hochlädst, liegt als gewöhnliche Datei auf deinem Home Assistant oder dem Netzlaufwerk, das dort eingestellt ist. Fotos bleiben dabei unverändert, auch Aufnahmeort und Kameradaten. Den Bereich „Nur für mich“ zeigt die App nur dir. Wer direkten Zugriff auf diesen Speicher hat, kann alles darin öffnen.
 - **An Google (Firebase Cloud Messaging):** eine Geräte-Kennung sowie bei jeder neuen Nachricht eine Zufallsnummer und die Nummer des Chats. Text und Absender sind nicht enthalten.
 - **An Google Play:** die Frage nach einer neuen Version.
 

@@ -57,7 +57,7 @@ import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
     static volatile boolean visible;
-    private static final int REQ_LOGIN = 1, REQ_PICK = 2, REQ_CAMERA = 3, REQ_NOTIF = 4, REQ_BG = 5, REQ_MIC = 6, REQ_VIDEO = 7, REQ_LOC = 8;
+    private static final int REQ_LOGIN = 1, REQ_PICK = 2, REQ_CAMERA = 3, REQ_NOTIF = 4, REQ_BG = 5, REQ_MIC = 6, REQ_VIDEO = 7, REQ_LOC = 8, REQ_RAW = 9;
 
     private final Handler h = new Handler(Looper.getMainLooper());
     private final ExecutorService io = Executors.newFixedThreadPool(3), uploads = Executors.newSingleThreadExecutor();
@@ -218,14 +218,16 @@ public class MainActivity extends Activity {
     private interface Call { String with(JSONObject r) throws Exception; }
 
     /** Kopiert gewählte Dateien in den Ausgang und gibt sie an die Oberfläche. */
-    private void take(List<Uri> l, Call c) {
+    private void take(List<Uri> l, Call c) { take(l, false, c); }
+
+    private void take(List<Uri> l, boolean raw, Call c) {
         io.execute(() -> {
             JSONArray files = new JSONArray();
             String error = null;
             for (Uri u : l.subList(0, Math.min(10, l.size()))) {
                 // Eigene Dateien der App nie über einen fremden Aufruf herausgeben
                 if (u == null || (getPackageName() + ".dateien").equals(u.getAuthority()) && !u.equals(photo)) continue;
-                try { files.put(outbox.add(u)); } catch (Exception e) { error = e.getMessage(); }
+                try { files.put(outbox.add(u, raw)); } catch (Exception e) { error = e.getMessage(); }
             }
             if (l.size() > 10) error = "Es gehen höchstens zehn Dateien auf einmal.";
             try { js(c.with(new JSONObject().put("files", files).put("error", error))); } catch (Exception ignored) { }
@@ -242,12 +244,12 @@ public class MainActivity extends Activity {
                 try { api.finishLogin(base, code); login(true, null); }
                 catch (Exception e) { login(false, e.getMessage()); }
             });
-        } else if (req == REQ_PICK && res == RESULT_OK && d != null) {
+        } else if ((req == REQ_PICK || req == REQ_RAW) && res == RESULT_OK && d != null) {
             List<Uri> l = new ArrayList<>();
             ClipData c = d.getClipData();
             if (c != null) for (int i = 0; i < c.getItemCount(); i++) l.add(c.getItemAt(i).getUri());
             else if (d.getData() != null) l.add(d.getData());
-            take(l, r -> "onPicked(" + r + ")");
+            take(l, req == REQ_RAW, r -> (req == REQ_RAW ? "onRaw(" : "onPicked(") + r + ")");
         } else if (req == REQ_BG && res == RESULT_OK && d != null && d.getData() != null) {
             Uri u = d.getData();
             String p = JSONObject.quote(bgPage);
@@ -435,14 +437,36 @@ public class MainActivity extends Activity {
                                 .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
                         i.setClipData(ClipData.newRawUri("", u));
                         startActivityForResult(i, REQ_VIDEO);
-                    } else if ("photo".equals(kind) && Build.VERSION.SDK_INT >= 33) {
-                        startActivityForResult(new Intent(MediaStore.ACTION_PICK_IMAGES).putExtra(MediaStore.EXTRA_PICK_IMAGES_MAX, 10), REQ_PICK);
-                    } else {
-                        Intent i = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
-                        if ("photo".equals(kind)) i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/*", "video/*"});
-                        startActivityForResult(i, REQ_PICK);
-                    }
+                    } else choose(kind, REQ_PICK);
                 } catch (Exception e) { js("toast('Dafür fehlt eine passende App.')"); }
+            });
+        }
+
+        private void choose(String kind, int req) {
+            if ("photo".equals(kind) && Build.VERSION.SDK_INT >= 33) {
+                startActivityForResult(new Intent(MediaStore.ACTION_PICK_IMAGES).putExtra(MediaStore.EXTRA_PICK_IMAGES_MAX, 10), req);
+                return;
+            }
+            Intent i = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+            if ("photo".equals(kind)) i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/*", "video/*"});
+            startActivityForResult(i, req);
+        }
+
+        /** Auswahl für den Dateibereich: Fotos bleiben unverändert. */
+        @JavascriptInterface public void pickRaw(String kind) {
+            h.post(() -> { try { choose(kind, REQ_RAW); } catch (Exception e) { js("toast('Dafür fehlt eine passende App.')"); } });
+        }
+
+        @JavascriptInterface public void uploadFile(String id, String area, String path) {
+            uploads.execute(() -> {
+                String q = JSONObject.quote(id);
+                try {
+                    JSONObject m = outbox.meta(id);
+                    api.store(outbox.file(id), m.getString("name"), m.getString("mime"), area, path, p -> js("onFileUp({id:" + q + ",state:'progress',pct:" + p + "})"));
+                    js("onFileUp({id:" + q + ",state:'done'})");
+                } catch (Api.Rejected e) {
+                    js("onFileUp({id:" + q + ",state:'error',error:" + JSONObject.quote(e.getMessage()) + "})");
+                } catch (Exception e) { js("onFileUp({id:" + q + ",state:'error'})"); }
             });
         }
 
