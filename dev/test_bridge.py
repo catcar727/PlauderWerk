@@ -57,4 +57,4 @@ async def main():
         m=(await wa.cmd(type="ha_chat/messages",conversation_id=conv))["result"]; print("Haus:",m[-1]["sender_name"],m[-1]["text"])
         for x in (await wa.cmd(type="ha_chat/conversations"))["result"]: print({k:x[k] for k in("id","name","is_group","is_system","personal","unread")})
     print("ERGEBNIS:", "FEHLER" if bad else "alles in Ordnung")
-asyncio.run(main())
+if __name__ == "__main__": asyncio.run(main())

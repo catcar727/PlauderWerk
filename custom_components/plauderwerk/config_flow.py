@@ -8,12 +8,16 @@ from typing import Any
 import voluptuous as vol
 
 from homeassistant.components.file_upload import process_uploaded_file
-from homeassistant.config_entries import SOURCE_RECONFIGURE, ConfigFlow, ConfigFlowResult
-from homeassistant.core import HomeAssistant
+from homeassistant.config_entries import (
+    SOURCE_RECONFIGURE, ConfigEntry, ConfigFlow, ConfigFlowResult, OptionsFlowWithReload,
+)
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
-from homeassistant.helpers.selector import FileSelector, FileSelectorConfig
+from homeassistant.helpers.selector import (
+    EntitySelector, EntitySelectorConfig, FileSelector, FileSelectorConfig,
+)
 
-from .const import CONF_FIREBASE, CONF_SERVICE_ACCOUNT, DOMAIN
+from .const import CONF_BROWSERS, CONF_FIREBASE, CONF_SERVICE_ACCOUNT, DOMAIN
 from .fcm import FcmClient, FcmError, parse_files
 
 CONF_ACCOUNT_FILE = "account_file"
@@ -39,6 +43,11 @@ def _read(hass: HomeAssistant, file_id: str) -> str:
 class PlauderConfigFlow(ConfigFlow, domain=DOMAIN):
     VERSION = 1
 
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry: ConfigEntry) -> BrowserOptionsFlow:
+        return BrowserOptionsFlow()
+
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         errors: dict[str, str] = {}
         if user_input is not None:
@@ -63,3 +72,38 @@ class PlauderConfigFlow(ConfigFlow, domain=DOMAIN):
 
     async def async_step_reconfigure(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         return await self.async_step_user(user_input)
+
+
+class BrowserOptionsFlow(OptionsFlowWithReload):
+    """Welcher Browser gehört wem? Je Person ein Feld mit den Browsern aus HTML5 Push."""
+
+    async def _people(self) -> dict[str, str]:
+        """Anzeigename zu Benutzer. Benutzer ohne Person sind meist Dienste."""
+        linked = {s.attributes.get("user_id") for s in self.hass.states.async_all("person")}
+        people: dict[str, str] = {}
+        for user in await self.hass.auth.async_get_users():
+            if user.is_active and not user.system_generated and user.id in linked:
+                name = user.name or "Benutzer"
+                people[name if name not in people else f"{name} ({user.id[:4]})"] = user.id
+        return people
+
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        people = await self._people()
+        if not people:
+            return self.async_abort(reason="no_people")
+        saved = self.config_entry.options.get(CONF_BROWSERS, {})
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            browsers = {uid: user_input[name] for name, uid in people.items() if user_input.get(name)}
+            chosen = [b for group in browsers.values() for b in group]
+            if len(chosen) == len(set(chosen)):
+                return self.async_create_entry(data={CONF_BROWSERS: browsers})
+            errors["base"] = "browser_twice"
+        field = EntitySelector(EntitySelectorConfig(integration="html5", domain="notify", multiple=True))
+        schema = vol.Schema({
+            vol.Optional(name, description={
+                "suggested_value": (user_input or {}).get(name, saved.get(uid, []))
+            }): field
+            for name, uid in people.items()
+        })
+        return self.async_show_form(step_id="init", data_schema=schema, errors=errors)

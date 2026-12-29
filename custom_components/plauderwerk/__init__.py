@@ -22,11 +22,13 @@ from homeassistant.components import websocket_api
 from homeassistant.components.http import KEY_HASS, HomeAssistantView
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.network import NoURLAvailableError, get_url
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.helpers import config_validation as cv
 
+from . import browser
 from .const import (
     APP_ID,
     CONF_FIREBASE,
@@ -52,6 +54,7 @@ class Bridge:
 
     client: FcmClient
     messages: OrderedDict[str, dict[str, Any]] = field(default_factory=OrderedDict)
+    shown: set[tuple[str, str]] = field(default_factory=set)
 
     def put(self, webhook_id: str, payload: dict[str, Any]) -> str:
         now = time.time()
@@ -110,11 +113,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: PlauderConfigEntry) -> b
     entry.runtime_data = Bridge(
         FcmClient(async_get_clientsession(hass), entry.data[CONF_SERVICE_ACCOUNT])
     )
+    await browser.async_sync(hass, entry, _push_url(hass))
     return True
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: PlauderConfigEntry) -> bool:
     return True
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: PlauderConfigEntry) -> None:
+    await browser.async_remove_all(hass)
 
 
 class PushView(HomeAssistantView):
@@ -148,12 +156,21 @@ class PushView(HomeAssistantView):
         message = str(body.get("message") or "")
         data = body.get("data") if isinstance(body.get("data"), dict) else {}
         tag = str(data.get("tag") or "")[:60]
-        if message == "clear_notification":
-            signal = {"t": "clear", "tag": tag}
-        elif message.startswith(("request_", "command_")) or message == "delete_alert":
+        signal = {"t": "clear", "tag": tag}
+        if message.startswith(("request_", "command_")) or message == "delete_alert":
             # Befehle für die Home-Assistant-App, zum Beispiel Standort abfragen
             return self.json({"skipped": True})
-        else:
+        if browser.is_browser(entry):
+            try:
+                sent = await browser.async_send(
+                    hass, found[0], bridge.shown, entry.data.get("user_id", ""),
+                    str(body.get("title") or ""), message, data, tag, message == "clear_notification",
+                )
+            except HomeAssistantError as err:
+                _LOGGER.warning("Meldung an %s fehlgeschlagen: %s", entry.title, err)
+                return self.json_message("Browser nicht erreichbar", HTTPStatus.BAD_GATEWAY)
+            return self.json({"sent": sent}, HTTPStatus.CREATED)
+        if message != "clear_notification":
             message_id = bridge.put(webhook_id, {
                 "title": str(body.get("title") or ""), "message": message, "data": data,
             })

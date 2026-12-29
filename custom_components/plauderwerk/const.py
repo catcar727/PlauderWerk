@@ -5,6 +5,9 @@ APP_ID = "de.hitzler.plauderwerk"
 
 CONF_SERVICE_ACCOUNT = "service_account"
 CONF_FIREBASE = "firebase"
+CONF_BROWSERS = "browsers"
+
+MOBILE_APP = "mobile_app"
 
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 FCM_SCOPE = "https://www.googleapis.com/auth/firebase.messaging"

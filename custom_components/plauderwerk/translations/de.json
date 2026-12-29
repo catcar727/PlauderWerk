@@ -28,5 +28,19 @@
       "reconfigure_successful": "Die neuen Zugangsdaten sind gespeichert.",
       "single_instance_allowed": "PlauderWerk Push ist schon eingerichtet."
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Meldungen im Browser",
+        "description": "Wähle zu jeder Person ihre Browser aus. Schalte dafür zuerst im Benutzerprofil des Browsers die Benachrichtigungen ein, dann erscheint er hier. Die Integration „HTML5 Push Notifications“ muss eingerichtet sein."
+      }
+    },
+    "error": {
+      "browser_twice": "Jeder Browser kann nur zu einer Person gehören."
+    },
+    "abort": {
+      "no_people": "Es gibt noch keine Person mit Benutzerkonto."
+    }
   }
 }
