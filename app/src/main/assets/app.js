@@ -138,8 +138,9 @@ function onEvent(e) {
       break;
     }
     case 'conversation_removed':
-      convs = convs.filter(c => c.id !== e.conversation_id); LS.del('m_' + e.conversation_id); msgs.delete(e.conversation_id);
-      if (cur === e.conversation_id) { closeChat(); toast('Dieser Chat ist nicht mehr da.'); } renderList(); break;
+      convs = convs.filter(c => c.id !== e.conversation_id);
+      if (forgetChat(e.conversation_id) && !gone.has(e.conversation_id)) toast('Dieser Chat ist nicht mehr da.');
+      msgs.delete(e.conversation_id); renderList(); break;
     case 'read': {
       const c = conv(e.conversation_id); if (!c) break;
       const m = c.members.find(x => x.user_id === e.user_id); if (m) m.last_read = Math.max(m.last_read || 0, e.last_read);
@@ -276,9 +277,11 @@ function rowHtml(c) {
   return `<button class="row" data-c="${c.id}">${avatar(c)}<span class="m"><span class="n" style="display:block">${esc(cname(c))}</span><span class="p${t ? ' typing' : ''}" style="display:block">${t ? esc(c.is_group && !c.is_system ? t.name + ' schreibt' : 'schreibt gerade') : esc(preview(m, c))}</span></span>` +
     `<span class="r"><span class="t">${m ? esc(shortTime(m.created_at)) : ''}</span>${c.unread ? `<span class="cnt${muted(c) ? ' mute' : ''}" aria-label="${c.unread} ungelesen">${c.unread > 99 ? '99+' : c.unread}</span>` : ''}</span></button>`;
 }
+/* Einzelchats ohne sichtbare Nachricht stehen nicht in der Liste. Schreibt jemand, sind sie wieder da. */
+const listed = c => c.is_group || c.is_system || c.last_message || c.unread || drafts.has(c.id) || outbox.some(o => o.conv === c.id);
 function renderList() {
   const q = query.trim().toLowerCase();
-  let h = convs.filter(c => !q || cname(c).toLowerCase().includes(q) || c.members.some(m => m.user_id !== me && m.name.toLowerCase().includes(q))).map(rowHtml).join('');
+  let h = convs.filter(c => !q ? listed(c) : cname(c).toLowerCase().includes(q) || c.members.some(m => m.user_id !== me && m.name.toLowerCase().includes(q))).map(rowHtml).join('');
   if (q) {
     if (h) h = '<div class="lab">Chats</div>' + h;
     if (found && found.length) h += '<div class="lab">Nachrichten</div>' + found.map(m => `<button class="row" data-c="${m.conversation_id}" data-m="${m.id}"><span class="m"><span class="n" style="display:block">${esc(m.conversation_is_system ? 'Haus' : m.conversation_name)}</span><span class="p" style="display:block">${esc(preview(m, {is_group: true, is_system: m.conversation_is_system}))}</span></span><span class="r"><span class="t">${esc(shortTime(m.created_at))}</span></span></button>`).join('');
@@ -288,7 +291,11 @@ function renderList() {
   $$('#nav button').forEach(b => { if (b.dataset.v === 'house') b.classList.toggle('new', convs.some(c => c.is_system && c.unread && !muted(c))); });
   renderHero();
 }
-$('#list').addEventListener('click', e => { const r = e.target.closest('.row'); if (r) openChat(+r.dataset.c, r.dataset.m ? +r.dataset.m : 0); });
+let listT, listHeld = false;
+$('#list').addEventListener('touchstart', e => { listHeld = false; const r = e.target.closest('.row[data-c]:not([data-m])'); if (r) listT = setTimeout(() => { listHeld = true; N.tick(); infoSheet(conv(+r.dataset.c)); }, 480); }, {passive: true});
+for (const ev of ['touchend', 'touchmove', 'touchcancel']) $('#list').addEventListener(ev, () => clearTimeout(listT), {passive: true});
+$('#list').addEventListener('contextmenu', e => { e.preventDefault(); if ('ontouchstart' in window) return; const r = e.target.closest('.row[data-c]:not([data-m])'); if (r) infoSheet(conv(+r.dataset.c)); });
+$('#list').addEventListener('click', e => { if (listHeld) { listHeld = false; return; } const r = e.target.closest('.row'); if (r) openChat(+r.dataset.c, r.dataset.m ? +r.dataset.m : 0); });
 $('#searchBtn').addEventListener('click', () => { const b = $('#searchBox'); b.hidden = !b.hidden; $('#hero').hidden = !b.hidden; if (b.hidden) { query = ''; found = null; $('#search').value = ''; renderList(); } else $('#search').focus(); });
 $('#search').addEventListener('input', e => {
   query = e.target.value; found = null; renderList(); clearTimeout(searchT);
@@ -565,20 +572,52 @@ $('#newBtn').addEventListener('click', () => {
     } catch (e) { fail(e); }
   }); draw();
 });
-$('#chatInfo').addEventListener('click', () => {
-  const c = conv(cur); if (!c) return; const grp = c.is_group && !c.is_system;
+$('#chatInfo').addEventListener('click', () => infoSheet(conv(cur)));
+function infoSheet(c) {
+  if (!c) return; const grp = c.is_group && !c.is_system;
   const rest = users.filter(u => !c.members.some(m => m.user_id === u.id));
   openSheet(cname(c), (muted(c) ? '<button class="act" data-mute="off">Stummschaltung aufheben</button>' : '<button class="act" data-mute="8h">8 Stunden stummschalten</button><button class="act" data-mute="1w">Eine Woche stummschalten</button><button class="act" data-mute="always">Immer stummschalten</button>') +
     (c.is_group ? `<div class="fb-l">Mitglieder</div>` + c.members.map(m => `<div class="pick">${avatar({name: m.name, picture: m.picture}, true)}<span>${esc(m.user_id === me ? 'Du' : m.name)}</span></div>`).join('') : '') +
-    (grp ? `<div class="fb-l">Gruppe</div><button class="act" data-a="name">Umbenennen</button>${rest.length ? '<button class="act" data-a="add">Person hinzufügen</button>' : ''}<button class="act red" data-a="leave">Gruppe verlassen</button>` : ''), t => {
+    (grp ? `<div class="fb-l">Gruppe</div><button class="act" data-a="name">Umbenennen</button>${rest.length ? '<button class="act" data-a="add">Person hinzufügen</button>' : ''}<button class="act red" data-a="del">Gruppe verlassen oder löschen</button>` : c.is_system ? '' : '<button class="act red" data-a="del">Chat löschen</button>'), t => {
     const mu = t.closest('[data-mute]');
     if (mu) { closeSheet(); return call('ha_chat/mute', {conversation_id: c.id, duration: mu.dataset.mute}).then(r => { c.muted_until = r.muted_until; renderList(); toast(muted(c) ? 'Der Chat ist stumm.' : 'Der Chat ist wieder laut.'); }).catch(fail); }
     const a = t.closest('[data-a]'); if (!a) return;
-    if (a.dataset.a === 'leave') return confirmSheet('Du bekommst dann keine Nachrichten aus dieser Gruppe mehr.', 'Verlassen', () => call('ha_chat/leave', {conversation_id: c.id}).catch(fail));
+    if (a.dataset.a === 'del') return deleteSheet(c);
     if (a.dataset.a === 'name') return openSheet('Gruppe umbenennen', `<input class="field" id="gname" maxlength="60" value="${esc(c.name)}"><button class="btn solid wide" data-a="ok">Speichern</button>`, x => { if (!x.closest('[data-a]')) return; const n = $('#gname').value.trim(); if (!n) return; closeSheet(); call('ha_chat/update_group', {conversation_id: c.id, name: n}).catch(fail); });
     openSheet('Person hinzufügen', pickUsers(rest, new Set()), x => { const u = x.closest('[data-u]'); if (u) { closeSheet(); call('ha_chat/update_group', {conversation_id: c.id, add: [u.dataset.u]}).catch(fail); } });
   });
-});
+}
+
+/* ---------- Chat oder Gruppe löschen ---------- */
+const gone = new Set(); // löscht dieses Gerät gerade selbst
+/* Räumt alles weg, was auf dem Handy zu diesem Chat liegt. Sagt, ob er gerade offen war. */
+function forgetChat(id) {
+  const open = cur === id; if (open) { $('#input').value = ''; editing = null; closeChat(); }
+  drafts.delete(id); outbox.filter(o => o.conv === id).forEach(dropOut);
+  msgs.set(id, []); LS.del('m_' + id); N.clearNotif(id); return open;
+}
+function deleteSheet(c) {
+  const grp = c.is_group, mine = c.created_by === me, last = c.members.length < 2, n = '„' + cname(c) + '“';
+  const forMe = !grp ? 'Der Chat verschwindet nur bei dir. Schreibt ihr euch wieder, beginnt er leer.' :
+    last ? 'Du bist allein in der Gruppe. Sie wird mit allen Nachrichten gelöscht.' :
+    'Du verlässt die Gruppe und bekommst keine Nachrichten mehr. Die anderen behalten sie.' + (mine ? ' Danach kann sie niemand mehr für alle löschen.' : '');
+  const forAll = grp ? 'Die Gruppe und alle Nachrichten, Fotos und Dateien werden bei allen gelöscht.' : 'Der Chat und alle Nachrichten, Fotos und Dateien werden bei euch beiden gelöscht.';
+  const all = !grp || mine && !last;
+  openSheet(n + ' löschen', `<button class="act" data-a="me">Nur für mich löschen<small>${forMe}</small></button>` +
+    (all ? `<button class="act red" data-a="all">Für alle löschen<small>${forAll}</small></button>` : last ? '' : '<p>Für alle löschen kann nur, wer die Gruppe angelegt hat.</p>'), t => {
+    const a = t.closest('[data-a]'); if (!a) return; const every = a.dataset.a === 'all';
+    confirmSheet(n + ': ' + (every ? forAll : forMe) + ' Das lässt sich nicht rückgängig machen.', every ? 'Für alle löschen' : 'Nur für mich löschen',
+      () => removeChat(c, every ? 'delete_conversation' : grp ? 'leave' : 'clear_history'));
+  });
+}
+async function removeChat(c, cmd) {
+  gone.add(c.id);
+  try {
+    await call('ha_chat/' + cmd, {conversation_id: c.id}); forgetChat(c.id);
+    if (cmd === 'clear_history') { c.last_message = null; c.unread = 0; } else { convs = convs.filter(x => x.id !== c.id); msgs.delete(c.id); }
+    persist(); renderList(); toast(c.is_group ? 'Die Gruppe ist gelöscht.' : 'Der Chat ist gelöscht.');
+  } catch (e) { fail(e); } finally { gone.delete(c.id); }
+}
 
 /* ---------- Fenster von unten ---------- */
 let sheetFn = null;
@@ -707,6 +746,7 @@ const INTRO = [
   {art: 'feedback', t: 'Halten für mehr', p: 'Halte eine Nachricht gedrückt, um zu antworten, zu reagieren, zu bearbeiten oder zu löschen. Dein Feedback ist unten nur einen Tipp entfernt.'}
 ];
 const NEWS = [
+  {v: '1.3', art: 'home', t: 'Chats und Gruppen löschen', p: 'Halte einen Chat in der Liste gedrückt oder tippe im Chat oben auf den Namen. Du kannst ihn nur für dich oder für alle löschen.'},
   {v: '1.2', art: 'home', t: 'Passt jetzt auf den Bildschirm', p: 'Eine lange Adresse in den Einstellungen machte die Seite zu breit. Sie bricht jetzt um, und nichts lässt sich mehr seitlich verschieben.'},
   {v: '1.1', art: 'hello', t: 'Hilfe bei doppelten Meldungen', p: 'In den Einstellungen steht jetzt, wie du doppelte Meldungen abschaltest, wenn auch die Home-Assistant-App installiert ist.'},
   {v: '1.0', art: 'hello', t: 'PlauderWerk ist da', p: 'Der Chat für euer Zuhause: Einzel- und Gruppenchats, Fotos, Reaktionen, Meldungen vom Haus.'}

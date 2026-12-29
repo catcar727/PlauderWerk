@@ -221,6 +221,7 @@ nav button.new:before{content:"";position:absolute;right:-3px;top:9px;width:7px;
 .emo button.me{border-color:var(--warm)}
 .act{display:block;width:100%;text-align:left;font-size:16px;font-weight:300;padding:14px 0;border-top:1px solid var(--line);min-height:50px}
 .act.red{color:var(--red)}
+.act small{display:block;font-size:13px;line-height:1.45;color:var(--mu);margin-top:4px;font-weight:300}
 .pick{display:flex;align-items:center;gap:14px;width:100%;padding:10px 0;border-top:1px solid var(--line);text-align:left;font-size:16px;font-weight:300}
 .pick .k{margin-left:auto;width:22px;height:22px;border:1px solid var(--line2);border-radius:50%}
 .pick.on .k{background:var(--warm);border-color:var(--warm)}

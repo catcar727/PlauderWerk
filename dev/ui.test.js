@@ -15,9 +15,9 @@ let bad = 0; const ok = (c, t) => { console.log(c ? 'OK  ' : 'FEHLER', t); if (!
   await a.click('#newBtn'); await a.click('.pick:has-text("Ben")'); await a.click('[data-a=go]'); await a.waitForSelector('#chat:not([hidden])');
   await a.fill('#input', 'Kommst du heute noch einkaufen? ' + T); await a.click('#sendBtn');
   await a.waitForSelector(`.b.out[data-id]:has-text("${T}")`); ok(true, 'Senden');
-  await b.waitForSelector('#list .row:has-text("Anna") .cnt'); ok(true, 'Ben sieht ungelesen');
+  await b.waitForSelector('#list .row:has(.n:text-is("Anna")) .cnt'); ok(true, 'Ben sieht ungelesen');
   await b.screenshot({path: '/tmp/shots/liste.png'});
-  await b.click('#list .row:has-text("Anna")'); await b.waitForSelector(`.b.in:has-text("${T}")`);
+  await b.click('#list .row:has(.n:text-is("Anna"))'); await b.waitForSelector(`.b.in:has-text("${T}")`);
   await a.waitForSelector(`.b.out:has-text("${T}"):has-text("gelesen")`); ok(true, 'Gelesen kommt zurück');
   ok(await a.textContent('#chatSub') === 'online', 'Online-Status');
   await b.type('#input', 'Ja'); await a.waitForSelector('#chatSub.typing'); ok(true, 'Schreibt gerade');
@@ -38,11 +38,11 @@ let bad = 0; const ok = (c, t) => { console.log(c ? 'OK  ' : 'FEHLER', t); if (!
   await a.evaluate(() => { __net(false); ws.close(); }); await a.waitForSelector('#offline:not([hidden])');
   await a.fill('#input', 'Offline eins ' + T); await a.click('#sendBtn'); await a.fill('#input', 'Offline zwei ' + T); await a.click('#sendBtn');
   ok(await a.locator('.b.out[data-lid]').count() === 2, 'Ohne Netz wartet die Nachricht'); await a.screenshot({path: '/tmp/shots/offline.png'});
-  await a.reload(); await a.waitForTimeout(300); await a.waitForSelector('#list .row:has-text("Ben")');
+  await a.reload(); await a.waitForTimeout(300); await a.waitForSelector('#list .row:has(.n:text-is("Ben"))');
   await b.waitForSelector(`.b.in:has-text("Offline zwei ${T}")`); await b.waitForTimeout(800);
   ok(await b.locator(`.b.in:has-text("Offline eins ${T}")`).count() === 1 && await b.locator(`.b.in:has-text("Offline zwei ${T}")`).count() === 1, 'Nach Neustart der App genau einmal nachgesendet');
   /* Bestätigung geht verloren */
-  await a.waitForTimeout(1500); await a.locator('#list .row:has-text("Ben")').click();
+  await a.waitForTimeout(1500); await a.locator('#list .row:has(.n:text-is("Ben"))').click();
   await a.evaluate(() => { const o = ws.onmessage; ws.onmessage = e => { const d = JSON.parse(e.data); if (d.type === 'result' && d.result && d.result.message_id || d.type === 'event') return ws.close(); o(e); }; });
   await a.fill('#input', 'Ohne Quittung ' + T); await a.click('#sendBtn'); await b.waitForSelector(`.b.in:has-text("Ohne Quittung ${T}")`); await a.waitForSelector(`.b.out[data-id]:has-text("Ohne Quittung ${T}")`); await a.waitForTimeout(2500);
   ok(await b.locator(`.b.in:has-text("Ohne Quittung ${T}")`).count() === 1 && await a.locator('.b[data-lid]').count() === 0, 'Verlorene Bestätigung führt nicht zu doppelter Nachricht');
