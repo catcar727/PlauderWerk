@@ -1,0 +1,55 @@
+name: Google Play, interner Test
+# Baut und signiert die App und gibt sie im internen Test frei. Nie für die öffentliche Version.
+on:
+  push:
+    branches: [main]
+    paths: [version.txt]
+  workflow_dispatch:
+    inputs:
+      nur_bauen:
+        description: Nur bauen, nichts hochladen
+        type: boolean
+        default: true
+permissions:
+  contents: read
+concurrency: play
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Gradle laden
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/gradle.zip" https://services.gradle.org/distributions/gradle-8.14.9-bin.zip
+          unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
+      - name: Prüfen
+        run: |
+          python3 dev/test_play_upload.py
+          "$RUNNER_TEMP/gradle-8.14.9/bin/gradle" --no-daemon :app:lintRelease
+      - name: Nur bauen
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.nur_bauen }}
+        run: '"$RUNNER_TEMP/gradle-8.14.9/bin/gradle" --no-daemon :app:bundleRelease'
+      - name: Bauen und signieren
+        if: ${{ github.event_name == 'push' || !inputs.nur_bauen }}
+        env:
+          UPLOAD_KEYSTORE_BASE64: ${{ secrets.UPLOAD_KEYSTORE_BASE64 }}
+          UPLOAD_STORE_PASSWORD: ${{ secrets.UPLOAD_STORE_PASSWORD }}
+        run: |
+          [ -n "$UPLOAD_KEYSTORE_BASE64" ] && [ -n "$UPLOAD_STORE_PASSWORD" ] || { echo "::error::Secrets für den Upload-Schlüssel fehlen"; exit 1; }
+          export UPLOAD_STORE_FILE="$RUNNER_TEMP/upload.jks"
+          printf %s "$UPLOAD_KEYSTORE_BASE64" | base64 -di > "$UPLOAD_STORE_FILE"
+          "$RUNNER_TEMP/gradle-8.14.9/bin/gradle" --no-daemon :app:bundleRelease
+          rm -f "$UPLOAD_STORE_FILE"
+          jarsigner -verify app/build/outputs/bundle/release/app-release.aab | grep -q "jar verified"
+      - name: Im internen Test freigeben
+        if: ${{ github.event_name == 'push' || !inputs.nur_bauen }}
+        env:
+          PLAY_SERVICE_ACCOUNT: ${{ secrets.PLAY_SERVICE_ACCOUNT }}
+        run: python3 dev/play_upload.py app/build/outputs/bundle/release/app-release.aab
