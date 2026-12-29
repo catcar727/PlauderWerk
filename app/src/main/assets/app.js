@@ -707,6 +707,7 @@ const INTRO = [
   {art: 'feedback', t: 'Halten für mehr', p: 'Halte eine Nachricht gedrückt, um zu antworten, zu reagieren, zu bearbeiten oder zu löschen. Dein Feedback ist unten nur einen Tipp entfernt.'}
 ];
 const NEWS = [
+  {v: '1.2', art: 'home', t: 'Passt jetzt auf den Bildschirm', p: 'Eine lange Adresse in den Einstellungen machte die Seite zu breit. Sie bricht jetzt um, und nichts lässt sich mehr seitlich verschieben.'},
   {v: '1.1', art: 'hello', t: 'Hilfe bei doppelten Meldungen', p: 'In den Einstellungen steht jetzt, wie du doppelte Meldungen abschaltest, wenn auch die Home-Assistant-App installiert ist.'},
   {v: '1.0', art: 'hello', t: 'PlauderWerk ist da', p: 'Der Chat für euer Zuhause: Einzel- und Gruppenchats, Fotos, Reaktionen, Meldungen vom Haus.'}
 ];

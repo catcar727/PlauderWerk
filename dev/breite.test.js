@@ -1,0 +1,45 @@
+/* Kein Bereich darf sich seitlich verschieben lassen, auch nicht auf schmalen Handys und mit langen Namen. */
+const {chromium} = require('/opt/node22/lib/node_modules/playwright');
+const LANG = 'https://abcdefghijklmnopqrstuvwxyz0123456789abcdef.ui.nabu.casa';
+const FREI = ['newsTrack', 'files', 'vBody']; // hier ist Wischen gewollt
+let bad = 0;
+(async () => {
+  const br = await chromium.launch({args: ['--no-proxy-server', '--disable-web-security']});
+  const check = async (p, w, name) => {
+    const r = await p.evaluate(frei => {
+      const out = [], W = document.documentElement.clientWidth;
+      if (window.visualViewport.width < W - 1 || document.documentElement.scrollWidth > W) out.push('Seite ' + document.documentElement.scrollWidth + ' statt ' + W);
+      for (const e of document.querySelectorAll('body *')) {
+        if (!e.getClientRects().length || frei.some(f => e.closest('#' + f))) continue;
+        const o = getComputedStyle(e).overflowX;
+        if ((o === 'auto' || o === 'scroll') && e.scrollWidth > e.clientWidth && e.tagName !== 'TEXTAREA') out.push(`${e.id || e.className}: ${e.scrollWidth} statt ${e.clientWidth}`);
+        const b = e.getBoundingClientRect();
+        if (e instanceof HTMLElement && b.right > W + .6 && b.width) out.push(`ragt heraus: ${e.tagName}.${e.className}#${e.id} bis ${b.right.toFixed(1)}`);
+      }
+      return [...new Set(out)].slice(0, 8);
+    }, FREI);
+    if (r.length) { bad++; console.log('FEHLER', w, name, r); }
+  };
+  await Promise.all([[320, 3], [360, 3], [384, 3.75], [411.4, 3.5]].map(async ([w, d]) => {
+    const c = await br.newContext({viewport: {width: Math.floor(w), height: 780}, deviceScaleFactor: d, isMobile: true, hasTouch: true, locale: 'de-DE'}), p = await c.newPage();
+    p.setDefaultTimeout(9000);
+    await p.goto('http://127.0.0.1:8200/?u=anna'); await p.waitForTimeout(1600);
+    await check(p, w, 'Neuigkeiten'); await p.click('#newsClose').catch(() => {});
+    await check(p, w, 'Anmeldung'); await p.fill('#adr', LANG); await p.click('#loginBtn'); await p.waitForSelector('#list .row'); await p.waitForTimeout(500);
+    await check(p, w, 'Chatliste');
+    await p.click('#searchBtn'); await check(p, w, 'Suche');
+    await p.click('#newBtn'); await p.waitForTimeout(300); await check(p, w, 'Neuer Chat'); await p.click('#sheetClose');
+    await p.click('#nav [data-v=set]'); await p.waitForSelector('.set');
+    await p.evaluate(l => { const o = N.state; N.state = () => JSON.stringify({...JSON.parse(o()), base: l, notif: false}); window.echt = {o, push, update}; push = {state: 'error', error: 'SERVICE_NOT_AVAILABLE_FOR_THIS_DEVICE_AND_PROJECT'}; update = {state: 'available'}; renderSettings(); }, LANG);
+    await check(p, w, 'Einstellungen'); if (w === 360) await p.screenshot({path: '/tmp/shots/breite-einst.png'});
+    for (const a of ['dbl', 'priv', 'lic']) { await p.click(`[data-act=${a}]`); await p.waitForTimeout(200); await check(p, w, a); await p.click('#sheetClose'); }
+    await p.evaluate(() => { N.state = echt.o; push = echt.push; update = echt.update; S = Object.assign(S, JSON.parse(N.state())); });
+    await p.click('#nav [data-v=fb]'); await p.waitForTimeout(200); await check(p, w, 'Feedback'); await p.click('#fbClose');
+    await p.click('#nav [data-v=house]'); await p.waitForSelector('#chat:not([hidden])'); await p.waitForTimeout(500); await check(p, w, 'Haus'); await p.click('#chatBack');
+    await p.click('#nav [data-v=chats]'); await p.locator('#list .row:has-text("Ben")').first().click(); await p.waitForTimeout(500);
+    await p.fill('#input', 'https://example.org/' + 'x'.repeat(90) + ' ' + 'Donaudampfschiff'.repeat(6)); await p.click('#sendBtn'); await p.waitForTimeout(500);
+    await check(p, w, 'Chat'); await p.click('#chatInfo'); await p.waitForTimeout(300); await check(p, w, 'Chat-Info');
+    await c.close();
+  }));
+  await br.close(); console.log(bad ? 'ERGEBNIS: ' + bad + ' FEHLER' : 'ERGEBNIS: alles in Ordnung'); process.exit(bad ? 1 : 0);
+})().catch(e => { console.log('ABBRUCH', e.message.slice(0, 700)); process.exit(1); });
