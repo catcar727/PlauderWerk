@@ -148,7 +148,7 @@ button:focus-visible,a:focus-visible{outline:2px solid var(--warm);outline-offse
 
 /* Navigation */
 nav{position:absolute;left:0;right:0;bottom:0;display:flex;justify-content:space-between;padding:6px 14px calc(var(--sab) + 6px);background:var(--bg);border-top:1px solid var(--line);height:calc(var(--sab) + 58px)}
-nav button{min-height:46px;padding:0 6px;font-size:14px;color:var(--mu);position:relative}
+nav button{min-height:46px;padding:0 4px;font-size:13px;color:var(--mu);position:relative}
 nav button.on{color:var(--tx)}
 nav button.on:after{content:"";position:absolute;left:50%;bottom:1px;width:5px;height:5px;margin-left:-2.5px;border-radius:50%;background:var(--warm)}
 nav button.new:before{content:"";position:absolute;right:-3px;top:9px;width:7px;height:7px;border-radius:50%;background:var(--warm)}
@@ -357,3 +357,21 @@ nav button.new:before{content:"";position:absolute;right:-3px;top:9px;width:7px;
 .rg input{width:100%;height:44px;margin:0;accent-color:#fff;color-scheme:dark}
 .minis{position:sticky;top:-18px;z-index:2;background:var(--bg);margin:0 -4px;padding:10px 0 8px}
 .bg .vlabel{color:#c9c9c9}
+
+/* Dateien */
+#fAreas{padding:0 20px 14px}
+#fList{border-top:1px solid var(--line)}
+#fUp{display:flex;align-items:center;gap:10px;width:100%;padding:4px 20px 14px;font-size:17px;font-weight:500;text-align:left}
+#fUp span{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#fUp svg,.fdots svg{width:22px;height:22px;flex:none;fill:none;stroke:var(--tx);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.fdots svg{fill:var(--tx2);stroke:none}
+.frow{padding:0;gap:0}
+.fopen{flex:1;min-width:0;display:flex;align-items:center;gap:14px;padding:12px 0 12px 20px;text-align:left}
+.fdots{flex:none;width:52px;align-self:stretch;display:grid;place-items:center}
+#fList .n,#fList .p{display:block}
+#fList .empty .btn{margin-top:16px}
+#place .chips{margin:4px 0 14px}
+#place .pick span:last-child{min-width:0}
+#place :disabled{opacity:.45}
+.viewer-h #vKeep{margin-left:auto;margin-right:10px}
+@media (max-width:345px){nav button{font-size:12px;padding:0 2px}}

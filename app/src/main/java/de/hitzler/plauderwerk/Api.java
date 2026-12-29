@@ -207,12 +207,23 @@ final class Api {
 
     /** Lädt eine Datei hoch und gibt die Kennung des Anhangs zurück. */
     String upload(File f, String name, String mime, int conv, Progress p) throws Exception {
+        return send("/api/ha_chat/upload", f, name, mime, p, "conversation_id", String.valueOf(conv));
+    }
+
+    /** Lädt eine Datei in den Dateibereich und gibt ihren Namen dort zurück. */
+    String store(File f, String name, String mime, String area, String path, Progress p) throws Exception {
+        return send("/api/plauderwerk/files", f, name, mime, p, "area", area, "path", path);
+    }
+
+    private String send(String to, File f, String name, String mime, Progress p, String... fields) throws Exception {
         String line = "plauderwerk" + UUID.randomUUID();
-        byte[] head = ("--" + line + "\r\nContent-Disposition: form-data; name=\"conversation_id\"\r\n\r\n" + conv
-                + "\r\n--" + line + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"" + name.replaceAll("[\"\\\\\\p{Cntrl}]", "_")
+        StringBuilder first = new StringBuilder();
+        for (int i = 0; i < fields.length; i += 2)
+            first.append("--").append(line).append("\r\nContent-Disposition: form-data; name=\"").append(fields[i]).append("\"\r\n\r\n").append(fields[i + 1]).append("\r\n");
+        byte[] head = (first + "--" + line + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"" + name.replaceAll("[\"\\\\\\p{Cntrl}]", "_")
                 + "\"\r\nContent-Type: " + mime.replaceAll("[^\\w.+/-]", "") + "\r\n\r\n").getBytes(StandardCharsets.UTF_8);
         byte[] tail = ("\r\n--" + line + "--\r\n").getBytes(StandardCharsets.UTF_8);
-        HttpURLConnection c = (HttpURLConnection) new URL(base() + "/api/ha_chat/upload").openConnection();
+        HttpURLConnection c = (HttpURLConnection) new URL(base() + to).openConnection();
         try {
             c.setRequestMethod("POST");
             c.setConnectTimeout(10000);
