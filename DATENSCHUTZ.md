@@ -7,7 +7,7 @@ Stand: 29. Dezember 2026 · gilt für die Android-App PlauderWerk (de.hitzler.pl
 - Nachrichten, Fotos, Videos, Sprachnachrichten und Dateien gehen nur an den Home Assistant, dessen Adresse du bei der Anmeldung einträgst.
 
 ## Was die App überträgt
-- **An deinen Home Assistant:** Nachrichten, Fotos, Videos, Sprachnachrichten, Dateien, Lesestatus, Online-Status sowie Hersteller, Modell und Android-Version des Handys für die Push-Anmeldung. Wer dort Administrator ist, kann die Nachrichten lesen.
+- **An deinen Home Assistant:** Nachrichten, Fotos, Videos, Sprachnachrichten, Dateien, Umfragen und deine Stimmen, deinen Standort (nur wenn du ihn sendest), Lesestatus, Online-Status sowie Hersteller, Modell und Android-Version des Handys für die Push-Anmeldung. Wer dort Administrator ist, kann die Nachrichten lesen.
 - **An Google (Firebase Cloud Messaging):** eine Geräte-Kennung sowie bei jeder neuen Nachricht eine Zufallsnummer und die Nummer des Chats. Text und Absender sind nicht enthalten.
 - **An Google Play:** die Frage nach einer neuen Version.
 
@@ -21,8 +21,11 @@ Beim Abmelden entfernt die App diese Daten. Der Verlauf in Home Assistant bleibt
 ## Fotos und Videos
 Fotos werden vor dem Senden verkleinert. Dabei fallen Aufnahmeort und Kameradaten weg. In der App gestartete Videoaufnahmen werden ebenfalls verkleinert und verlieren den Aufnahmeort. Videos aus der Galerie und andere Dateien werden unverändert gesendet.
 
+## Standort
+Die App fragt den Standort nur ab, während du ihn in einem Chat senden willst, nie im Hintergrund. Gesendet wird er einmalig, wenn du es bestätigst. Tippst du auf einen Standort, öffnet ihn deine Karten-App oder OpenStreetMap im Browser.
+
 ## Berechtigungen
-Internet und Netzstatus (Verbindung), Benachrichtigungen (Hinweis auf neue Nachrichten), Mikrofon (nur während du eine Sprachnachricht aufnimmst). Fotos und Videos nimmt die Kamera-App des Handys auf.
+Internet und Netzstatus (Verbindung), Benachrichtigungen (Hinweis auf neue Nachrichten), Mikrofon (nur während du eine Sprachnachricht aufnimmst), Standort (nur wenn du ihn senden willst). Fotos und Videos nimmt die Kamera-App des Handys auf.
 
 ## Feedback
 Wird nur verschickt, wenn du es selbst über das Teilen-Menü sendest.

@@ -197,6 +197,19 @@ nav button.new:before{content:"";position:absolute;right:-3px;top:9px;width:7px;
 .b .btns button:first-child{background:#fff;color:#000}
 .b .btns button:disabled{opacity:.45}
 .b .ans{font-size:13px;color:var(--tx2);margin-top:8px}
+.b .ask{font-weight:600}
+.poll{display:grid;gap:8px;width:250px;max-width:100%;margin:10px 0 2px}
+.po{display:grid;grid-template-columns:20px 1fr auto;column-gap:10px;align-items:center;width:100%;min-height:44px;text-align:left;color:inherit}
+.po-k{width:20px;height:20px;border-radius:50%;border:1.5px solid currentColor;opacity:.55}
+.po.multi .po-k{border-radius:6px}
+.po.mine .po-k{background:var(--warm);border-color:var(--warm);opacity:1}
+.po-t{min-width:0;font-size:15px}.po-t small{display:block;font-size:12px;opacity:.7}
+.po b{font-weight:600;font-size:14px;font-variant-numeric:tabular-nums}
+.po-b{grid-column:2/4;height:4px;margin-top:5px;border-radius:2px;overflow:hidden;background:color-mix(in srgb,currentColor 18%,transparent)}
+.po-b i{display:block;height:100%;border-radius:2px;background:currentColor;transition:width .25s}
+.po.mine .po-b i{background:var(--warm)}
+.po.win .po-t{font-weight:600}
+.b.out .ans{color:#555}
 .b .re{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
 .b .re button{border:1px solid var(--line2);border-radius:14px;padding:2px 8px;font-size:13px;min-height:28px;color:inherit}
 .b.out .re button{border-color:#ccc}

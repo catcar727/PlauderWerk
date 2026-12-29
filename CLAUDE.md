@@ -26,8 +26,8 @@ Der interne Test braucht keine Rückfrage. Eine öffentliche Version nur nach au
 ## Prüfen
 - `python3 dev/test_play_upload.py`: Upload-Skript gegen ein nachgebautes Google Play.
 - `dev/run_ha.sh`, `dev/setup_ha.py`, `dev/serve.py`: lokaler Test-Server mit Testbenutzern und Oberfläche im Browser.
-- `node dev/ui.test.js`: zwei Personen chatten. `dev/test_bridge.py` und `dev/test_browser.py`: Push aufs Handy und in den Browser. `node dev/loeschen.test.js`: Chats und Gruppen löschen. `node dev/ruhezeit.test.js`: Ruhezeit. `node dev/hintergrund.test.js`: Hintergründe (braucht nur `dev/serve.py`). `node dev/aufnahme.test.js`: Sprachnachrichten und Videos. `node dev/breite.test.js`: nichts ist breiter als der Bildschirm.
-- `dev/test_bridge.py`: Push-Erweiterung. `dev/device_push.py`: Meldungen im Android-Emulator.
+- `node dev/ui.test.js`: zwei Personen chatten. `dev/test_bridge.py` und `dev/test_browser.py`: Push aufs Handy und in den Browser. `node dev/loeschen.test.js`: Chats und Gruppen löschen. `node dev/ruhezeit.test.js`: Ruhezeit. `node dev/hintergrund.test.js`: Hintergründe (braucht nur `dev/serve.py`). `node dev/aufnahme.test.js`: Sprachnachrichten und Videos. `node dev/umfrage.test.js`: Umfragen, Standort und langer Druck auf Senden. `node dev/breite.test.js`: nichts ist breiter als der Bildschirm.
+- `dev/test_bridge.py`: Push-Erweiterung. `dev/device_push.py`: Meldungen im Android-Emulator. `dev/device_loc.py`: Standortsuche im Emulator.
 
 ## Push-Erweiterung für Home Assistant
 `custom_components/plauderwerk/` kommt über HACS aus diesem Repo, nicht über den Play Store. Bei Änderungen dort die

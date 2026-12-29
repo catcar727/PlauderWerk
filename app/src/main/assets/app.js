@@ -23,7 +23,7 @@ const ICON = {
 /* ---------- Zustand ---------- */
 let S = JSON.parse(N.state());
 let me = LS.get('me', null), users = LS.get('users', []), convs = LS.get('convs', []), outbox = LS.get('outbox', []);
-let presence = {}, reactions = ['👍', '❤️', '😂', '😮', '😢', '🙏'], assist = false;
+let feats = {}, presence = {}, reactions = ['👍', '❤️', '😂', '😮', '😢', '🙏'], assist = false;
 let view = 'chats', cur = null, active = true, online = false, everOnline = false;
 const msgs = new Map();        // Chat-Nummer -> Nachrichten
 const more = new Map();        // Chat-Nummer -> gibt es ältere?
@@ -93,7 +93,7 @@ async function begin(s) {
     const info = await call('ha_chat/info');
     if (!info.allowed) { noAccess('Dein Benutzer ist in Home Assistant nicht für den Chat freigegeben.'); return; }
     if (me && me !== info.me) wipeCache();
-    me = info.me; users = info.users; presence = info.presence || {}; reactions = info.reactions || reactions; assist = !!info.features.assist; quiet = info.quiet || null;
+    me = info.me; users = info.users; presence = info.presence || {}; reactions = info.reactions || reactions; assist = !!info.features.assist; feats = info.features; quiet = info.quiet || null;
     const p = call('ha_chat/subscribe'); subId = wsN; await p;
     convs = await call('ha_chat/conversations');
     if (s !== ws) return;
@@ -193,10 +193,12 @@ function enqueue(o) {
   saveOutbox(); if (cur === o.conv) renderMsgs('end'); flush();
 }
 function dropOut(it) { outbox = outbox.filter(o => o !== it); if (it.file) N.dropFile(it.file.id); saveOutbox(); }
+const sameLoc = (a, b) => !a === !b && (!a || Math.abs(a.lat - b.lat) < 2e-6 && Math.abs(a.lon - b.lon) < 2e-6);
+const samePoll = (a, b) => !a === !b && (!a || a.options.join('\n') === b.options.map(o => o.title).join('\n'));
 /* Kam die Nachricht an, obwohl die Bestätigung fehlte? Dann nicht noch einmal senden. */
 function matchOutbox(m) {
   const it = outbox.find(o => o.conv === m.conversation_id && o.tried && m.id > o.lastId && (o.text || '') === (m.text || '') &&
-    (o.attId || '') === ((m.attachment || {}).id || ''));
+    (o.attId || '') === ((m.attachment || {}).id || '') && sameLoc(o.loc, m.location) && samePoll(o.poll, m.poll));
   if (it) { dropOut(it); if (cur === it.conv) renderMsgs('keep'); }
 }
 async function flush() {
@@ -213,7 +215,8 @@ async function flush() {
           saveOutbox();
         }
         it.tried = true; saveOutbox();
-        const r = await call('ha_chat/send', {conversation_id: it.conv, text: it.text || '', reply_to: it.reply ? it.reply.id : null, attachment_id: it.attId || null});
+        const r = it.poll ? await call('ha_chat/poll_create', {conversation_id: it.conv, question: it.text, options: it.poll.options, multiple: it.poll.multiple, anonymous: it.poll.anonymous, closes_at: it.poll.hours ? Date.now() / 1000 + it.poll.hours * 3600 : null})
+          : await call('ha_chat/send', Object.assign({conversation_id: it.conv, text: it.text || '', reply_to: it.reply ? it.reply.id : null, attachment_id: it.attId || null}, it.loc ? {location: it.loc} : null));
         if (outbox.includes(it)) dropOut(it);
         if (cur === it.conv && !cached(it.conv).some(m => m.id === r.message_id)) await sync(it.conv);
       } catch (e) {
@@ -357,7 +360,7 @@ function body(m, c) {
   let h = '';
   if (m.important) h += '<div class="imp">Wichtig</div>';
   if (m.forwarded) h += '<div class="meta" style="text-align:left;margin:0 0 3px">Weitergeleitet</div>';
-  if (m.reply) h += `<button class="q" data-jump="${m.reply.id}"><b>${esc(uname(m.reply.sender_id))}</b><span>${m.reply.deleted ? 'Nachricht gelöscht' : esc(stripHouse(m.reply.text, c) || (m.reply.has_attachment ? 'Anhang' : ''))}</span></button>`;
+  if (m.reply) h += `<button class="q" data-jump="${m.reply.id}"><b>${esc(uname(m.reply.sender_id))}</b><span>${m.reply.deleted ? 'Nachricht gelöscht' : esc(stripHouse(m.reply.text, c) || (m.reply.has_attachment ? 'Anhang' : 'Standort'))}</span></button>`;
   const a = m.attachment;
   if (a) {
     const u = esc(url(a.url)), k = kind(a);
@@ -367,9 +370,9 @@ function body(m, c) {
     else if (k === 'Audio') h += `<audio controls preload="none" src="${u}"></audio>`;
     else h += `<button class="file" data-dl="1">${ICON.file}<span>${esc(a.filename)}<small>${fmtB(a.size)} · antippen zum Laden</small></span></button>`;
   }
-  if (m.location) h += `<button class="file" data-url="https://www.openstreetmap.org/?mlat=${+m.location.lat}&amp;mlon=${+m.location.lon}#map=16/${+m.location.lat}/${+m.location.lon}">${ICON.pin}<span>Standort<small>auf der Karte öffnen</small></span></button>`;
-  const t = stripHouse(m.text, c); if (t) h += `<div class="txt">${linkify(t)}</div>`;
-  if (m.poll) h += '<div class="ans">Umfrage. Abstimmen geht vorerst im Browser.</div>';
+  if (m.location) h += locHtml(m.location, m);
+  const t = stripHouse(m.text, c); if (t) h += `<div class="txt${m.poll ? ' ask' : ''}">${linkify(t)}</div>`;
+  if (m.poll) h += pollHtml(m.poll, m.id);
   if (m.buttons && m.buttons.length) {
     if (m.answer) h += `<div class="ans">${esc(m.answer.user_id === me ? 'Du' : m.answer.user_name)}: ${esc(m.answer.title)}</div>`;
     else h += '<div class="btns">' + m.buttons.map((b, i) => `<button data-btn="${i}">${esc(b)}</button>`).join('') + '</div>';
@@ -381,6 +384,32 @@ const fmtB = b => b < 1048576 ? Math.max(1, Math.round(b / 1024)) + ' KB' : (b /
 function voiceHtml(a, id) {
   const s = voiceSec(a);
   return `<div class="vo"${id ? ` data-vo="${id}"` : ''} data-s="${s}"><button class="vo-b" aria-label="Abspielen"${id ? '' : ' disabled'}><svg viewBox="0 0 24 24"><path class="pl" d="M8 5l11 7-11 7z"/><path class="pa" d="M8 5v14M16 5v14"/></svg></button><input type="range" min="0" max="1000" value="0" aria-label="Stelle"${id ? '' : ' disabled'}><span>${mmss(s)}</span></div>`;
+}
+/* Umfrage: votes merkt sich die eigene Wahl, bis Home Assistant sie bestätigt */
+const votes = new Map(); // Nachricht -> {set, n: laufende Aufrufe}
+const pollOver = p => p.closed || !!p.closes_at && p.closes_at * 1000 <= Date.now();
+const pollMine = m => new Set(m.poll.options.map((o, i) => o.mine ? i : -1).filter(i => i >= 0));
+function pollHtml(p, id) {
+  const over = pollOver(p), w = votes.get(id), n = p.options.map((o, i) => (o.count || 0) - (w && o.mine ? 1 : 0) + (w && w.set.has(i) ? 1 : 0)), max = Math.max(1, ...n), all = Math.max(1, p.voters || 0);
+  const info = [over ? 'Beendet' : p.closes_at ? 'Endet ' + (dayNo(p.closes_at * 1000) === dayNo(Date.now()) ? 'heute um ' : 'am ' + new Date(p.closes_at * 1000).toLocaleDateString('de-DE', {day: 'numeric', month: 'long'}) + ' um ') + hm(p.closes_at) : '', id ? (p.voters ? p.voters + (p.voters === 1 ? ' Person hat' : ' Personen haben') + ' abgestimmt' : 'Noch keine Stimmen') : '', p.multiple && !over ? 'Mehrere Antworten möglich' : '', p.anonymous ? 'Anonym' : ''].filter(Boolean).join(' · ');
+  return '<div class="poll">' + p.options.map((o, i) => {
+    const mine = w ? w.set.has(i) : !!o.mine, who = (o.voters || []).join(', ');
+    return `<button class="po${mine ? ' mine' : ''}${p.multiple ? ' multi' : ''}${over && n[i] && n[i] === max ? ' win' : ''}" data-po="${i}" aria-pressed="${mine}"${over || !id ? ' disabled' : ''}><i class="po-k"></i><span class="po-t">${esc(o.title)}${who ? `<small>${esc(who)}</small>` : ''}</span><b>${n[i] || ''}</b><i class="po-b"><i style="width:${Math.min(100, Math.round(n[i] / all * 100))}%"></i></i></button>`;
+  }).join('') + `</div><div class="ans">${esc(info)}</div>`;
+}
+async function vote(m, i) {
+  const w = votes.get(m.id) || {set: pollMine(m), n: 0}, had = w.set.has(i);
+  if (!online) return toast('Zum Abstimmen brauche ich eine Verbindung.');
+  if (!m.poll.multiple) w.set.clear(); had ? w.set.delete(i) : w.set.add(i);
+  w.n++; votes.set(m.id, w); renderMsgs('keep');
+  try { await call('ha_chat/poll_vote', {message_id: m.id, options: [...w.set]}); } catch (e) { fail(e); if (w.n === 1 && online) sync(m.conversation_id).catch(() => {}); }
+  if (!--w.n) { votes.delete(m.id); if (cur) renderMsgs('keep'); }
+}
+/* Standort */
+const accText = a => a == null ? '' : 'auf etwa ' + (a < 1000 ? Math.max(1, Math.round(a)) + ' m' : (a / 1000).toFixed(1).replace('.', ',') + ' km') + ' genau';
+function locHtml(l, m) {
+  const old = m && l.ts && m.created_at - l.ts > 300 ? 'Stand ' + (dayNo(l.ts * 1000) === dayNo(m.created_at * 1000) ? '' : shortTime(l.ts) + ' ') + hm(l.ts) : '';
+  return `<${m ? 'button' : 'span'} class="file"${m ? ` data-map="${+l.lat},${+l.lon}"` : ''}>${ICON.pin}<span>Standort<small>${[accText(l.acc), old, m ? 'antippen für die Karte' : ''].filter(Boolean).join(' · ')}</small></span></${m ? 'button' : 'span'}>`;
 }
 function reGroup(m) { const g = {}; for (const r of m.reactions) { const e = r.emoji, u = r.user_id; g[e] = g[e] || {e, n: 0, me: false}; g[e].n++; if (u === me) g[e].me = true; } return Object.values(g); }
 /* Nur Geändertes neu zeichnen, damit Bilder nicht flackern und Töne weiterlaufen */
@@ -415,7 +444,7 @@ function renderMsgs(mode) {
   if (!chatHits) for (const o of outbox) if (o.conv === cur) {
     add(o.lid, `<div class="b out" data-lid="${o.lid}">` + (o.reply ? `<span class="q"><b>${esc(o.reply.who)}</b><span>${esc(o.reply.text)}</span></span>` : '') +
       (o.file ? (isVoice(o.file) ? voiceHtml(o.file) : o.file.thumb ? `<div class="${kind(o.file) === 'Video' ? 'vid' : ''}"><img class="pic" src="${o.file.thumb}" alt="${kind(o.file)}"></div>` : `<span class="file">${ICON.file}<span>${esc(o.file.name)}<small>${fmtB(o.file.size)}</small></span></span>`) : '') +
-      (o.text ? `<div class="txt">${linkify(stripHouse(o.text, c))}</div>` : '') +
+      (o.loc ? locHtml(o.loc) : '') + (o.text ? `<div class="txt${o.poll ? ' ask' : ''}">${linkify(stripHouse(o.text, c))}</div>` : '') + (o.poll ? pollHtml({options: o.poll.options.map(t => ({title: t})), multiple: o.poll.multiple, anonymous: o.poll.anonymous}) : '') +
       `<div class="meta">${o.state === 'error' ? '<span class="err">Nicht gesendet, antippen</span>' : o.state === 'sending' ? (o.pct && !o.attId ? o.pct + ' %' : 'wird gesendet') : 'wartet auf Verbindung'}</div></div>`);
   }
   patch(parts);
@@ -474,6 +503,8 @@ box.addEventListener('click', async e => {
   const j = e.target.closest('[data-jump]'); if (j) return jumpTo(cur, +j.dataset.jump);
   const vb = e.target.closest('[data-vo]'); if (vb) { if (e.target.closest('.vo-b')) playVoice(m); return; }
   const re = e.target.closest('[data-re]'); if (re) return react(m, re.dataset.re);
+  const po = e.target.closest('[data-po]'); if (po) return vote(m, +po.dataset.po);
+  const mp = e.target.closest('[data-map]'); if (mp) return N.openMap(...mp.dataset.map.split(',').map(Number));
   const bt = e.target.closest('[data-btn]'); if (bt) return press(m, +bt.dataset.btn);
   if (e.target.closest('[data-dl]')) { N.download(url(m.attachment.url), m.attachment.filename, m.attachment.mime || ''); return; }
   const v = e.target.closest('[data-view]'); if (v) return openViewer(m, v.dataset.view);
@@ -494,14 +525,16 @@ function msgSheet(m) {
   openSheet('Nachricht', `<div class="emo">${reactions.map(r => `<button data-e="${esc(r)}" class="${mineRe.has(r) ? 'me' : ''}" aria-label="Mit ${esc(r)} reagieren">${esc(r)}</button>`).join('')}</div>` +
     '<button class="act" data-a="reply">Antworten</button>' + (m.text ? '<button class="act" data-a="copy">Text kopieren</button>' : '') +
     (m.attachment ? '<button class="act" data-a="save">Anhang speichern</button>' : '') + (own && m.text && !m.poll ? '<button class="act" data-a="edit">Bearbeiten</button>' : '') +
+    (m.poll && m.poll.can_close && !pollOver(m.poll) ? '<button class="act" data-a="close">Umfrage beenden</button>' : '') +
     '<button class="act" data-a="hide">Nur bei mir ausblenden</button>' + (own ? '<button class="act red" data-a="del">Für alle löschen</button>' : ''), t => {
     const e = t.closest('[data-e]'); if (e) { closeSheet(); return react(m, e.dataset.e); }
     const a = t.closest('[data-a]'); if (!a) return; closeSheet();
     switch (a.dataset.a) {
-      case 'reply': reply = {id: m.id, who: uname(m.sender_id), text: stripHouse(m.text, c) || kind(m.attachment)}; editing = null; renderQuote(); return $('#input').focus();
+      case 'reply': reply = {id: m.id, who: uname(m.sender_id), text: stripHouse(m.text, c) || (m.attachment ? kind(m.attachment) : 'Standort')}; editing = null; renderQuote(); return $('#input').focus();
       case 'copy': N.copy(stripHouse(m.text, c)); return;
       case 'save': return N.download(url(m.attachment.url), m.attachment.filename, m.attachment.mime || '');
       case 'edit': editing = m; reply = null; $('#input').value = stripHouse(m.text, c); grow(); renderQuote(); return $('#input').focus();
+      case 'close': return confirmSheet('Danach kann niemand mehr abstimmen. Das Ergebnis bleibt sichtbar.', 'Umfrage beenden', () => call('ha_chat/poll_close', {message_id: m.id}).catch(fail));
       case 'hide': return confirmSheet('Diese Nachricht verschwindet nur bei dir.', 'Ausblenden', () => call('ha_chat/hide', {message_id: m.id}).catch(fail));
       case 'del': return confirmSheet('Die Nachricht wird bei allen gelöscht. Das lässt sich nicht rückgängig machen.', 'Löschen', () => call('ha_chat/delete', {message_id: m.id}).catch(fail));
     }
@@ -545,9 +578,81 @@ $('#sendBtn').addEventListener('click', () => {
 });
 function attSheet() {
   if (editing) return toast('Beim Bearbeiten geht kein Anhang.');
-  openSheet('Anhängen', '<button class="act" data-a="photo">Foto oder Video auswählen</button><button class="act" data-a="camera">Foto aufnehmen</button><button class="act" data-a="video">Video aufnehmen<small>Bis zu drei Minuten</small></button><button class="act" data-a="file">Datei auswählen</button>', t => { const a = t.closest('[data-a]'); if (!a) return; closeSheet(); if (a.dataset.a === 'video') { if (vid) return toast('Das letzte Video wird noch vorbereitet.'); vidConv = cur; } N.pick(a.dataset.a); });
+  openSheet('Anhängen', '<button class="act" data-a="photo">Foto oder Video auswählen</button><button class="act" data-a="camera">Foto aufnehmen</button><button class="act" data-a="video">Video aufnehmen<small>Bis zu drei Minuten</small></button><button class="act" data-a="file">Datei auswählen</button>' + (feats.polls === false ? '' : '<button class="act" data-a="poll">Umfrage oder Abstimmung erstellen</button>') + '<button class="act" data-a="loc">Standort senden<small>Einmalig, wo du gerade bist</small></button>', t => { const a = t.closest('[data-a]'); if (!a) return; closeSheet(); if (a.dataset.a === 'poll') return pollSheet(); if (a.dataset.a === 'loc') return locSheet(); if (a.dataset.a === 'video') { if (vid) return toast('Das letzte Video wird noch vorbereitet.'); vidConv = cur; } N.pick(a.dataset.a); });
 }
 $('#attBtn').addEventListener('click', attSheet);
+/* Langer Druck auf Senden oder Mikrofon öffnet dasselbe Menü. Der Klick danach zählt nicht. */
+let sendT, sendHeld = false;
+const onSend = e => !!e.target.closest('.send'), holdSend = () => { sendHeld = true; N.tick(); attSheet(); };
+$('#bar').addEventListener('touchstart', e => { sendHeld = false; clearTimeout(sendT); if (onSend(e)) sendT = setTimeout(holdSend, 450); }, {passive: true});
+for (const ev of ['touchend', 'touchmove', 'touchcancel']) $('#bar').addEventListener(ev, () => clearTimeout(sendT), {passive: true});
+$('#bar').addEventListener('contextmenu', e => { if (!onSend(e)) return; e.preventDefault(); clearTimeout(sendT); if ($('#sheet').hidden) holdSend(); });
+$('#bar').addEventListener('mousedown', () => { if ($('#sheet').hidden) sendHeld = false; });
+$('#bar').addEventListener('click', e => { if (sendHeld && onSend(e)) { sendHeld = false; e.stopPropagation(); e.preventDefault(); } }, true);
+
+/* Nach langem Druck liegt das Menü unter dem Finger: Loslassen darf dort nichts auslösen */
+document.addEventListener('touchend', e => { if (!sendHeld && !held && !listHeld) return; sendHeld = held = listHeld = false; if (e.cancelable) e.preventDefault(); }, {capture: true, passive: false});
+
+/* ---------- Umfrage erstellen ---------- */
+const POLL_MAX = 10, POLL_END = [[0, 'Kein Ende'], [1, 'In 1 Stunde'], [24, 'In 1 Tag'], [168, 'In 1 Woche']];
+let pollNew = null; // Entwurf, bleibt erhalten, wenn das Fenster versehentlich zugeht
+function pollSheet() {
+  const id = cur; if (!id) return;
+  if (!pollNew || pollNew.conv !== id) pollNew = {conv: id, q: '', opts: ['', ''], multiple: false, anonymous: false, hours: 0};
+  const p = pollNew, field = (v, i) => `<input class="field" data-opt="${i}" maxlength="100" placeholder="Antwort ${i + 1}" value="${esc(v)}" enterkeyhint="next" autocomplete="off">`;
+  const sw = (k, t, s) => `<label class="set"><div class="l">${t}<small>${s}</small></div><span class="sw"><input type="checkbox" data-psw="${k}"${p[k] ? ' checked' : ''}><span></span></span></label>`;
+  openSheet('Umfrage oder Abstimmung', `<input class="field" id="pollQ" maxlength="300" placeholder="Deine Frage" value="${esc(p.q)}" enterkeyhint="next" autocomplete="off"><div class="fb-l">Antworten</div><div id="pollO">${p.opts.map(field).join('')}</div>` +
+    sw('multiple', 'Mehrere Antworten erlauben', 'Jede Person kann mehr als eine Antwort wählen') + sw('anonymous', 'Anonym abstimmen', 'Im Chat steht nur die Zahl der Stimmen, keine Namen') +
+    `<div class="fb-l">Ende</div><div class="chips" id="pollE">${POLL_END.map(([h, t]) => `<button class="chip${h === p.hours ? ' on' : ''}" data-h="${h}">${t}</button>`).join('')}</div><button class="btn solid wide" data-a="send">Senden</button>`, t => {
+    if (t.dataset.psw) { p[t.dataset.psw] = t.checked; return; }
+    const h = t.closest('[data-h]'); if (h) { p.hours = +h.dataset.h; $$('#pollE .chip').forEach(c => c.classList.toggle('on', c === h)); return; }
+    if (!t.closest('[data-a=send]')) return;
+    const q = p.q.trim(), options = [...new Set(p.opts.map(o => o.trim()).filter(Boolean))];
+    if (!q) { toast('Schreib zuerst deine Frage.'); return $('#pollQ').focus(); }
+    if (options.length < 2) { toast('Gib mindestens zwei verschiedene Antworten an.'); return $$('#pollO input').find(i => !i.value.trim())?.focus(); }
+    pollNew = null; closeSheet(); if (cur === id) newFrom = 0;
+    enqueue({conv: id, text: q, poll: {options, multiple: p.multiple, anonymous: p.anonymous, hours: p.hours}});
+  });
+  $('#pollQ').oninput = e => { p.q = e.target.value; };
+  $('#pollO').oninput = e => {
+    p.opts[+e.target.dataset.opt] = e.target.value;
+    /* Ist das letzte Feld benutzt, kommt ein neues dazu */
+    if (p.opts[p.opts.length - 1].trim() && p.opts.length < POLL_MAX) { p.opts.push(''); $('#pollO').insertAdjacentHTML('beforeend', field('', p.opts.length - 1)); }
+  };
+  $('#sheetBody').onkeydown = e => { if (e.key !== 'Enter' || !e.target.matches('#pollQ,[data-opt]')) return; e.preventDefault(); const l = $$('#pollQ,#pollO input'), n = l[l.indexOf(e.target) + 1]; n ? n.focus() : e.target.blur(); };
+}
+/* Die Tastatur darf das Feld im Fenster nicht verdecken */
+$('#sheetBody').addEventListener('focusin', e => { if (!e.target.matches('.field')) return; setTimeout(() => {
+  const d = e.target.getBoundingClientRect().bottom + 20 - (innerHeight - parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--sab') || 0)); if (d > 0) $('.sheet-in').scrollTop += d; }, 350); });
+
+/* ---------- Standort senden ---------- */
+/* loc: {conv, reply, fix, end}. Java meldet immer genauere Werte, bis das Fenster zugeht oder die Suche endet. */
+let loc = null;
+function locSheet() {
+  if (!cur) return; const l = {conv: cur, reply, fix: null, end: false};
+  openSheet('Standort senden', '<div id="locS"></div>', t => {
+    const a = t.closest('[data-a]'); if (!a || loc !== l) return;
+    if (a.dataset.a === 'map') return N.openMap(l.fix.lat, l.fix.lon);
+    if (a.dataset.a === 'again') { l.end = false; l.fix = null; locDraw(); return N.locate(); }
+    const f = l.fix; closeSheet(); if (cur === l.conv) { newFrom = 0; if (reply === l.reply) { reply = null; renderQuote(); } }
+    enqueue({conv: l.conv, text: '', reply: l.reply, loc: {lat: f.lat, lon: f.lon, acc: f.acc, ts: f.ts, source: 'gps'}});
+  });
+  loc = l; locDraw(); N.locate();
+}
+function locDraw() {
+  const f = loc.fix;
+  $('#locS').innerHTML = f ? `<p>Gefunden, ${accText(f.acc) || 'Genauigkeit unbekannt'}.${loc.end ? '' : ' Ich suche noch genauer.'}${f.fine ? '' : ' Android gibt der App nur den ungefähren Ort.'}</p><button class="btn solid wide" data-a="send">Diesen Standort senden</button><button class="btn wide" data-a="map">Auf der Karte prüfen</button>`
+    : loc.end ? '<p>Ich finde deinen Standort gerade nicht. Am Fenster oder draußen klappt es besser.</p><button class="btn solid wide" data-a="again">Noch einmal suchen</button>' : '<p>Ich suche deinen Standort. Das dauert ein paar Sekunden.</p>';
+}
+function locStop() { if (loc) { loc = null; N.locStop(); } }
+window.onLoc = r => {
+  if (!loc) return;
+  if (r.state === 'fix') { loc.fix = r; return locDraw(); }
+  if (r.state === 'end') { loc.end = true; return locDraw(); }
+  if (r.state === 'blocked') return openSheet('Standort nicht erlaubt', '<p>Erlaube PlauderWerk in den Android-Einstellungen unter „Berechtigungen“ den Standort. Danach kannst du ihn verschicken.</p><button class="btn solid wide" data-a="set">Einstellungen öffnen</button>', t => { if (t.closest('[data-a]')) { closeSheet(); N.appSettings(); } });
+  if (r.state === 'off') return openSheet('Standort ist ausgeschaltet', '<p>Schalte auf dem Handy den Standort ein und versuche es dann noch einmal.</p><button class="btn solid wide" data-a="set">Einstellungen öffnen</button>', t => { if (t.closest('[data-a]')) { closeSheet(); N.locSettings(); } });
+  closeSheet(); toast('Ohne Erlaubnis kann ich deinen Standort nicht senden.');
+};
 window.onPicked = r => {
   if (r.error) toast(r.error);
   const l = r.files || []; if (!l.length) return;
@@ -717,8 +822,8 @@ async function removeChat(c, cmd) {
 
 /* ---------- Fenster von unten ---------- */
 let sheetFn = null;
-function openSheet(t, html, fn) { $('#sheetTitle').textContent = t; $('#sheetBody').innerHTML = html; sheetFn = fn || null; $('#sheet').hidden = false; $('.sheet-in').scrollTop = 0; }
-function closeSheet() { $('#sheet').hidden = true; sheetFn = null; }
+function openSheet(t, html, fn) { locStop(); $('#sheetBody').onkeydown = null; $('#sheetTitle').textContent = t; $('#sheetBody').innerHTML = html; sheetFn = fn || null; $('#sheet').hidden = false; $('.sheet-in').scrollTop = 0; }
+function closeSheet() { locStop(); $('#sheet').hidden = true; sheetFn = null; }
 function confirmSheet(text, label, go) { openSheet('Sicher?', `<p>${esc(text)}</p><button class="btn solid wide" data-a="yes">${esc(label)}</button><button class="btn wide" data-a="no">Abbrechen</button>`, t => { const a = t.closest('[data-a]'); if (!a) return; closeSheet(); if (a.dataset.a === 'yes') go(); }); }
 $('#sheetClose').addEventListener('click', closeSheet);
 $('#sheet').addEventListener('click', e => { if (e.target.id === 'sheet') return closeSheet(); if (sheetFn && $('#sheetBody').contains(e.target)) sheetFn(e.target); });
@@ -735,7 +840,7 @@ function openPending() {
     });
   }
 }
-function closeOverlays() { $('#sheet').hidden = $('#fb').hidden = $('#news').hidden = true; closeViewer(); }
+function closeOverlays() { locStop(); $('#sheet').hidden = $('#fb').hidden = $('#news').hidden = true; closeViewer(); }
 
 /* ---------- Push ---------- */
 async function setupPush() {
@@ -906,7 +1011,7 @@ window.onUpdate = r => {
   if (view === 'set') renderSettings();
 };
 $('#updateBar').addEventListener('click', e => { const b = e.target.closest('[data-u]'); if (b) b.dataset.u === 'i' ? N.installUpdate() : N.loadUpdate(); });
-const PRIVACY = '<div class="ds"><h4>Kurz gesagt</h4><ul><li>Keine Werbung, kein Tracking, keine Analyse.</li><li>Alle Nachrichten und Bilder liegen auf eurem Home Assistant. Wer dort Administrator ist, könnte sie lesen.</li></ul><h4>Was das Handy verlässt</h4><ul><li>Nachrichten, Bilder und dein Anzeigename gehen an euren Home Assistant.</li><li>Für Push bekommt Google (Firebase) eine Geräte-Kennung und das Signal „neue Nachricht“ mit einer Zufallsnummer und der Nummer des Chats. Den Text holt die App danach direkt von eurem Home Assistant.</li><li>Google Play liefert die Updates.</li></ul><h4>Auf dem Handy</h4><ul><li>Die letzten Nachrichten, damit du sie ohne Netz lesen kannst, und dein Zugang, verschlüsselt. Beim Abmelden wird beides entfernt.</li><li>Fotos werden vor dem Senden verkleinert. Ort und Kameradaten werden dabei entfernt.</li><li>Das Mikrofon nutzt die App nur, während du eine Sprachnachricht aufnimmst. Aufgenommene Videos werden verkleinert, der Aufnahmeort wird entfernt.</li><li>Ein eigenes Hintergrundbild bleibt auf dem Handy und wird beim Abmelden gelöscht.</li></ul></div>';
+const PRIVACY = '<div class="ds"><h4>Kurz gesagt</h4><ul><li>Keine Werbung, kein Tracking, keine Analyse.</li><li>Alle Nachrichten und Bilder liegen auf eurem Home Assistant. Wer dort Administrator ist, könnte sie lesen.</li></ul><h4>Was das Handy verlässt</h4><ul><li>Nachrichten, Bilder und dein Anzeigename gehen an euren Home Assistant.</li><li>Für Push bekommt Google (Firebase) eine Geräte-Kennung und das Signal „neue Nachricht“ mit einer Zufallsnummer und der Nummer des Chats. Den Text holt die App danach direkt von eurem Home Assistant.</li><li>Google Play liefert die Updates.</li></ul><h4>Auf dem Handy</h4><ul><li>Die letzten Nachrichten, damit du sie ohne Netz lesen kannst, und dein Zugang, verschlüsselt. Beim Abmelden wird beides entfernt.</li><li>Fotos werden vor dem Senden verkleinert. Ort und Kameradaten werden dabei entfernt.</li><li>Das Mikrofon nutzt die App nur, während du eine Sprachnachricht aufnimmst. Aufgenommene Videos werden verkleinert, der Aufnahmeort wird entfernt.</li><li>Den Standort fragt die App nur ab, wenn du ihn senden willst. Er geht einmalig an euren Home Assistant, nie im Hintergrund. Tippst du auf einen Standort, öffnet ihn deine Karten-App.</li><li>Ein eigenes Hintergrundbild bleibt auf dem Handy und wird beim Abmelden gelöscht.</li></ul></div>';
 const DOUBLE = '<div class="ds"><p>Ist auf dem Handy auch die Home-Assistant-App installiert, meldet sie neue Nachrichten ebenfalls. So schaltest du das dort ab:</p><ul><li>Öffne die Android-Einstellungen, dann „Apps“, dann „Home Assistant“.</li><li>Tippe auf „Benachrichtigungen“ und dann auf die Kategorien.</li><li>Schalte „Chat“ aus. Andere Meldungen von Home Assistant kommen weiter an.</li></ul></div>';
 const LICENSES = '<div class="ds"><ul><li>HA Chat von uh-si, MIT-Lizenz (läuft in Home Assistant)</li><li>Firebase Cloud Messaging und AndroidX mit Media3, Apache-Lizenz 2.0</li><li>Google Play In-App Updates, Play Core Software Development Kit Terms of Service</li><li>Schrift Manrope, SIL Open Font License 1.1</li></ul></div>';
 
@@ -926,7 +1031,7 @@ window.onLogin = r => {
   S = JSON.parse(N.state()); blocked = ''; retry = 0; everOnline = false; $('#login').hidden = true; $('#app').hidden = false; show('chats'); renderAll(); connect();
   if (!S.notif) N.requestNotif();
 };
-function wipeCache() { Object.keys(localStorage).filter(k => k.startsWith('pw_') && !['pw_newsSeen'].includes(k)).forEach(k => localStorage.removeItem(k)); outbox.forEach(o => o.file && N.dropFile(o.file.id)); convs = []; outbox = []; users = []; msgs.clear(); more.clear(); drafts.clear(); bgReset(); }
+function wipeCache() { Object.keys(localStorage).filter(k => k.startsWith('pw_') && !['pw_newsSeen'].includes(k)).forEach(k => localStorage.removeItem(k)); outbox.forEach(o => o.file && N.dropFile(o.file.id)); convs = []; outbox = []; users = []; msgs.clear(); more.clear(); drafts.clear(); votes.clear(); pollNew = null; bgReset(); }
 async function logout() {
   if (S.webhook && online) try { await call('plauderwerk/unregister', {webhook_id: S.webhook}, 6000); } catch (e) {}
   S.loggedIn = false; const s = ws; ws = null; online = false; clearTimeout(retryT); clearInterval(pingT); if (s) s.close();
@@ -945,6 +1050,7 @@ $('#nav').addEventListener('click', e => { const b = e.target.closest('[data-v]'
 /* ---------- Einführung & Neuigkeiten (Vollbild beim Öffnen) ---------- */
 const HOUSEPATH = 'M16 44 48 16l32 28v24a8 8 0 0 1-8 8H44L30 88V76h-6a8 8 0 0 1-8-8z';
 const ART = {
+  umfrage: '<svg viewBox="0 0 200 200"><rect x="36" y="44" width="128" height="112" rx="16"/><path class="m" d="M56 76h88M56 104h88M56 132h88"/><path class="a" d="M56 76h70M56 104h34M56 132h16"/><circle class="fa pulse" cx="144" cy="60" r="5"/></svg>',
   mikro: '<svg viewBox="0 0 200 200"><rect x="82" y="38" width="36" height="72" rx="18"/><path d="M64 94a36 36 0 0 0 72 0M100 130v26M80 156h40"/><path class="m" d="M36 82v28M50 70v52M150 70v52M164 82v28"/><circle class="fa pulse" cx="146" cy="46" r="7"/></svg>',
   bild: '<svg viewBox="0 0 200 200"><rect x="58" y="24" width="84" height="152" rx="16"/><path class="m" d="M58 138l26-30 20 22 14-14 24 26"/><path class="a" d="M70 152h34M96 164h34"/><circle class="fa pulse" cx="114" cy="66" r="8"/></svg>',
   hello: `<svg viewBox="0 0 96 96"><g class="float"><path d="${HOUSEPATH}"/><path d="M38 48v5M58 48v5M40 62c5 4 11 4 16 0"/><circle class="fa pulse" cx="70" cy="22" r="4"/></g></svg>`,
@@ -963,6 +1069,7 @@ const INTRO = [
   {art: 'feedback', t: 'Halten für mehr', p: 'Halte eine Nachricht gedrückt, um zu antworten, zu reagieren, zu bearbeiten oder zu löschen. Dein Feedback ist unten nur einen Tipp entfernt.'}
 ];
 const NEWS = [
+  {v: '1.7', art: 'umfrage', t: 'Umfragen und Standort', p: 'Tippe im Chat auf das Plus oder halte den Senden-Knopf gedrückt. Dort erstellst du Umfragen und Abstimmungen und schickst einmalig deinen Standort. Abgestimmt wird direkt im Chat.'},
   {v: '1.6', art: 'mikro', t: 'Sprachnachrichten und Videos', p: 'Tippe im Chat auf das Mikrofon, sprich und tippe auf Senden. Videos nimmst du über das Plus auf, bis zu drei Minuten. Die App verkleinert sie vor dem Senden und entfernt den Aufnahmeort.'},
   {v: '1.5', art: 'bild', t: 'Dein eigener Hintergrund', p: 'In den Einstellungen unter Darstellung wählst du aus sechs Vorlagen, mischst Farbe und Muster selbst oder nimmst ein eigenes Foto. Chats und Startseite können je einen eigenen Hintergrund haben.'},
   {v: '1.4', art: 'push', t: 'Ruhezeit für Meldungen', p: 'In den Einstellungen legst du fest, von wann bis wann keine Meldungen kommen. Das gilt auf dem Handy und im Browser. Danach bekommst du eine Zusammenfassung.'},

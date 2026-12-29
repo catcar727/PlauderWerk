@@ -51,12 +51,13 @@ import org.json.JSONObject;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
     static volatile boolean visible;
-    private static final int REQ_LOGIN = 1, REQ_PICK = 2, REQ_CAMERA = 3, REQ_NOTIF = 4, REQ_BG = 5, REQ_MIC = 6, REQ_VIDEO = 7;
+    private static final int REQ_LOGIN = 1, REQ_PICK = 2, REQ_CAMERA = 3, REQ_NOTIF = 4, REQ_BG = 5, REQ_MIC = 6, REQ_VIDEO = 7, REQ_LOC = 8;
 
     private final Handler h = new Handler(Looper.getMainLooper());
     private final ExecutorService io = Executors.newFixedThreadPool(3), uploads = Executors.newSingleThreadExecutor();
@@ -67,6 +68,7 @@ public class MainActivity extends Activity {
     private Outbox outbox;
     private Backdrop backdrop;
     private Recorder recorder;
+    private Locator locator;
     private final Video video = new Video();
     private String film;
     private Uri photo;
@@ -92,6 +94,7 @@ public class MainActivity extends Activity {
         outbox = new Outbox(this);
         backdrop = new Backdrop(this);
         recorder = new Recorder(this, outbox, c -> { awake(recorder.running()); js(c); });
+        locator = new Locator(this, this::js);
         if (b != null) film = b.getString("film");
         else dropFilms(null);
         if (b != null) bgPage = b.getString("bgPage", "chat");
@@ -175,6 +178,7 @@ public class MainActivity extends Activity {
         if (ready) web.evaluateJavascript("window.onActive&&onActive(false)", null);
         // Im Hintergrund schaltet Android das Mikrofon ab. Die Aufnahme bleibt erhalten.
         recorder.finish();
+        locator.finish();
         super.onPause();
     }
 
@@ -183,6 +187,7 @@ public class MainActivity extends Activity {
         updates.unregisterListener(updateListener);
         getSystemService(ConnectivityManager.class).unregisterNetworkCallback(net);
         recorder.cancel();
+        locator.stop();
         video.cancel();
         io.shutdown();
         uploads.shutdown();
@@ -300,6 +305,10 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int req, String[] p, int[] r) {
         super.onRequestPermissionsResult(req, p, r);
+        if (req == REQ_LOC) {
+            if (Locator.allowed(this)) locator.start();
+            else js("onLoc({state:'" + (r.length == 0 || shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_COARSE_LOCATION) ? "denied" : "blocked") + "'})");
+        }
         if (req == REQ_MIC) {
             if (r.length > 0 && r[0] == PackageManager.PERMISSION_GRANTED) recorder.start();
             else js("onRec({state:'" + (r.length == 0 || shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO) ? "denied" : "blocked") + "'})");
@@ -449,6 +458,27 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void recStop() { h.post(() -> recorder.finish()); }
 
         @JavascriptInterface public void recCancel() { h.post(() -> { recorder.cancel(); awake(false); }); }
+
+        /** Sucht den aktuellen Standort und meldet ihn über onLoc. */
+        @JavascriptInterface public void locate() {
+            h.post(() -> {
+                if (Locator.allowed(MainActivity.this)) locator.start();
+                else requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, REQ_LOC);
+            });
+        }
+
+        @JavascriptInterface public void locStop() { h.post(() -> locator.stop()); }
+
+        @JavascriptInterface public void locSettings() { open(new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)); }
+
+        /** Öffnet die Karten-App, ohne eine solche App die Karte im Browser. */
+        @JavascriptInterface public void openMap(double lat, double lon) {
+            String p = String.format(Locale.ROOT, "%.6f,%.6f", lat, lon), s = p.replace(',', '/');
+            h.post(() -> {
+                try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("geo:" + p + "?q=" + p + "(Standort)"))); }
+                catch (Exception e) { openUrl("https://www.openstreetmap.org/?mlat=" + s.replace("/", "&mlon=") + "#map=16/" + s); }
+            });
+        }
 
         @JavascriptInterface public void appSettings() { open(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))); }
 
