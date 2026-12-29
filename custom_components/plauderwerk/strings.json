@@ -32,12 +32,28 @@
   "options": {
     "step": {
       "init": {
+        "title": "Configure PlauderWerk",
+        "menu_options": {
+          "browsers": "Notifications in the browser",
+          "files": "Storage location for files"
+        }
+      },
+      "browsers": {
         "title": "Notifications in the browser",
         "description": "Choose the browsers of each person. First turn on “Receive notifications” in the user profile of that browser, then it appears here. The integration “HTML5 Push Notifications” must be set up."
+      },
+      "files": {
+        "title": "Storage location for files",
+        "description": "Folders and files from the app are stored here, one private area per person and one shared area. To use a network drive, first add it under Settings, System, Storage as network storage with the usage “Share”; it is then offered here. Files that are already stored do not move when you change the location.",
+        "data": {
+          "files_dir": "Folder"
+        }
       }
     },
     "error": {
-      "browser_twice": "Each browser can belong to one person only."
+      "browser_twice": "Each browser can belong to one person only.",
+      "folder_not_allowed": "The folder must be inside /share or /media.",
+      "folder_not_writable": "Home Assistant cannot write to this folder."
     },
     "abort": {
       "no_people": "There is no person with a user account yet."
