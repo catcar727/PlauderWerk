@@ -260,3 +260,8 @@ nav button.new:before{content:"";position:absolute;right:-3px;top:9px;width:7px;
 @keyframes spDot{to{transform:scale(1)}}
 @keyframes spName{to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){*{animation-duration:.01s!important;animation-iteration-count:1!important;transition:none!important}}
+
+.times{display:flex;gap:16px;margin:14px 0 4px}
+.times[hidden]{display:none}
+.times label{flex:1;min-width:0;font-size:13px;color:var(--mu)}
+.times .field{color-scheme:dark}

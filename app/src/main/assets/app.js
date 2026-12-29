@@ -28,6 +28,7 @@ let view = 'chats', cur = null, active = true, online = false, everOnline = fals
 const msgs = new Map();        // Chat-Nummer -> Nachrichten
 const more = new Map();        // Chat-Nummer -> gibt es ältere?
 const typing = new Map();      // Chat-Nummer -> {name, bis}
+let quiet = null; // Ruhezeit aus HA Chat, gilt für alle Geräte dieser Person
 let reply = null, editing = null, files = [], newFrom = 0, push = {state: 'unknown'}, update = {state: 'none'};
 const conv = id => convs.find(c => c.id === id);
 const uname = id => id === HOUSE ? 'Haus' : id === me ? 'Du' : ((users.find(u => u.id === id) || {}).name || 'Unbekannt');
@@ -92,7 +93,7 @@ async function begin(s) {
     const info = await call('ha_chat/info');
     if (!info.allowed) { noAccess('Dein Benutzer ist in Home Assistant nicht für den Chat freigegeben.'); return; }
     if (me && me !== info.me) wipeCache();
-    me = info.me; users = info.users; presence = info.presence || {}; reactions = info.reactions || reactions; assist = !!info.features.assist;
+    me = info.me; users = info.users; presence = info.presence || {}; reactions = info.reactions || reactions; assist = !!info.features.assist; quiet = info.quiet || null;
     const p = call('ha_chat/subscribe'); subId = wsN; await p;
     convs = await call('ha_chat/conversations');
     if (s !== ws) return;
@@ -660,11 +661,30 @@ function renderSettings() {
   S = Object.assign(S, JSON.parse(N.state()));
   let h = '<div class="sec-t">Verbindung</div>' + row(esc(uname2()), esc(S.base.replace(/^https?:\/\//, '')) + (online ? ' · verbunden' : ' · nicht verbunden'), '<button class="btn" data-act="logout">Abmelden</button>');
   h += '<div class="sec-t">Benachrichtigungen</div>' + row('Push', esc(push.state === 'error' && push.error ? push.error : PUSH[push.state] || ''), push.state === 'ok' ? '<button class="btn" data-act="testPush">Testen</button>' : push.state === 'error' ? '<button class="btn" data-act="retryPush">Erneut</button>' : '');
+  if (quiet) h += row('Ruhezeit', quietText(), '<button class="btn" data-act="quiet">Einstellen</button>');
   h += row('Meldungen kommen doppelt?', 'Das liegt meist an der Home-Assistant-App', '<button class="btn" data-act="dbl">Hilfe</button>');
   h += row('Erlaubnis', S.notif ? 'Erteilt' : 'Android blockiert Meldungen von PlauderWerk', `<button class="btn" data-act="notif">${S.notif ? 'Ton und Anzeige' : 'Erlauben'}</button>`);
   h += '<div class="sec-t">Updates</div>' + row('Version ' + esc(VER), UPD[update.state] + (update.state === 'loading' && update.pct ? ', ' + update.pct + ' %' : ''), update.state === 'ready' ? '<button class="btn solid" data-act="install">Neu starten</button>' : update.state === 'available' ? '<button class="btn solid" data-act="load">Laden</button>' : '<button class="btn" data-act="check">Jetzt suchen</button>');
   h += '<div class="sec-t">Info &amp; Hilfe</div>' + row('Neuigkeiten', '', '<button class="btn" data-act="news">Ansehen</button>') + row('Einführung', '', '<button class="btn" data-act="intro">Ansehen</button>') + row('Feedback', '', '<button class="btn" data-act="fb">Senden</button>') + row('Datenschutz', '', '<button class="btn" data-act="priv">Lesen</button>') + row('Verwendete Software', '', '<button class="btn" data-act="lic">Ansehen</button>');
   $('#settings').innerHTML = h + `<div class="foot">PlauderWerk ${esc(VER)}<br>${esc(N.deviceInfo())}</div>`;
+}
+/* ---------- Ruhezeit ---------- */
+const quietNow = () => quiet.mode === 'on' ? quiet : quiet.mode === 'default' && quiet.default.enabled ? quiet.default : null;
+function quietText() { const q = quietNow(); return q ? `Täglich von ${esc(q.start)} bis ${esc(q.end)} Uhr keine Meldungen` : 'Aus, Meldungen kommen rund um die Uhr'; }
+function quietSheet() {
+  const q = quietNow(), v = q || (quiet.mode === 'default' ? quiet.default : quiet);
+  openSheet('Ruhezeit', `<label class="set"><div class="l">Meldungen aussetzen<small>Gilt jeden Tag, auf dem Handy und im Browser</small></div><span class="sw"><input type="checkbox" id="qOn"${q ? ' checked' : ''}><span></span></span></label>
+    <div class="times" id="qTimes"${q ? '' : ' hidden'}><label>Von<input class="field" type="time" id="qFrom" value="${esc(v.start)}"></label><label>Bis<input class="field" type="time" id="qTo" value="${esc(v.end)}"></label></div>
+    <p>Nachrichten kommen trotzdem an. Nach der Ruhezeit bekommst du eine Zusammenfassung. Als wichtig markierte Nachrichten und deine Erinnerungen melden sich immer.</p>
+    <button class="btn solid wide" data-a="save">Speichern</button>`, async t => {
+    if (t.id === 'qOn') { $('#qTimes').hidden = !t.checked; return; }
+    if (!t.closest('[data-a=save]')) return;
+    const on = $('#qOn').checked, start = $('#qFrom').value.slice(0, 5), end = $('#qTo').value.slice(0, 5);
+    if (on && (!start || !end)) return toast('Trage beide Uhrzeiten ein.');
+    if (on && start === end) return toast('Beginn und Ende müssen verschieden sein.');
+    try { quiet = await call('ha_chat/set_quiet', on ? {mode: 'on', start, end} : {mode: 'off'}); closeSheet(); renderSettings(); toast(on ? 'Die Ruhezeit ist gespeichert.' : 'Die Ruhezeit ist aus.'); }
+    catch (e) { fail(e); }
+  });
 }
 const uname2 = () => (users.find(u => u.id === me) || {}).name || 'Angemeldet';
 $('#settings').addEventListener('click', e => {
@@ -680,6 +700,7 @@ $('#settings').addEventListener('click', e => {
     case 'news': return openNews(NEWS.slice(0, 6), 'Neuigkeiten');
     case 'intro': return openNews(INTRO, 'Einführung');
     case 'fb': return openFeedback();
+    case 'quiet': return quietSheet();
     case 'dbl': return openSheet('Doppelte Meldungen', DOUBLE);
     case 'priv': return openSheet('Datenschutz', PRIVACY);
     case 'lic': return openSheet('Verwendete Software', LICENSES);
@@ -746,6 +767,7 @@ const INTRO = [
   {art: 'feedback', t: 'Halten für mehr', p: 'Halte eine Nachricht gedrückt, um zu antworten, zu reagieren, zu bearbeiten oder zu löschen. Dein Feedback ist unten nur einen Tipp entfernt.'}
 ];
 const NEWS = [
+  {v: '1.4', art: 'push', t: 'Ruhezeit für Meldungen', p: 'In den Einstellungen legst du fest, von wann bis wann keine Meldungen kommen. Das gilt auf dem Handy und im Browser. Danach bekommst du eine Zusammenfassung.'},
   {v: '1.3', art: 'home', t: 'Chats und Gruppen löschen', p: 'Halte einen Chat in der Liste gedrückt oder tippe im Chat oben auf den Namen. Du kannst ihn nur für dich oder für alle löschen.'},
   {v: '1.2', art: 'home', t: 'Passt jetzt auf den Bildschirm', p: 'Eine lange Adresse in den Einstellungen machte die Seite zu breit. Sie bricht jetzt um, und nichts lässt sich mehr seitlich verschieben.'},
   {v: '1.1', art: 'hello', t: 'Hilfe bei doppelten Meldungen', p: 'In den Einstellungen steht jetzt, wie du doppelte Meldungen abschaltest, wenn auch die Home-Assistant-App installiert ist.'},
