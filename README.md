@@ -11,6 +11,11 @@ Voraussetzung in Home Assistant ist die Erweiterung [HA Chat](https://github.com
 ## Ändern und veröffentlichen
 Updates laufen nur über Google Play. Der ganze Ablauf steht in [CLAUDE.md](CLAUDE.md).
 
+## Dateien
+Abgelegte Dateien liegen in Home Assistant unter `/share/PlauderWerk`: je Person ein Ordner und `Gemeinsam` für alle.
+Ein Netzlaufwerk wird in Home Assistant als Netzwerkspeicher (Verwendung „Share“) eingebunden und dann unter
+PlauderWerk Push, Konfigurieren, „Speicherort für Dateien“ ausgewählt.
+
 ## Push
 Home Assistant schickt Firebase nur eine Zufallsnummer und die Nummer des Chats. Den Text holt die App
 danach mit der eigenen Anmeldung direkt aus Home Assistant. Schlüssel gehören nie in dieses Repo.
