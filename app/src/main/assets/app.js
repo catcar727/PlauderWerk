@@ -621,6 +621,7 @@ function renderSettings() {
   S = Object.assign(S, JSON.parse(N.state()));
   let h = '<div class="sec-t">Verbindung</div>' + row(esc(uname2()), esc(S.base.replace(/^https?:\/\//, '')) + (online ? ' · verbunden' : ' · nicht verbunden'), '<button class="btn" data-act="logout">Abmelden</button>');
   h += '<div class="sec-t">Benachrichtigungen</div>' + row('Push', esc(push.state === 'error' && push.error ? push.error : PUSH[push.state] || ''), push.state === 'ok' ? '<button class="btn" data-act="testPush">Testen</button>' : push.state === 'error' ? '<button class="btn" data-act="retryPush">Erneut</button>' : '');
+  h += row('Meldungen kommen doppelt?', 'Das liegt meist an der Home-Assistant-App', '<button class="btn" data-act="dbl">Hilfe</button>');
   h += row('Erlaubnis', S.notif ? 'Erteilt' : 'Android blockiert Meldungen von PlauderWerk', `<button class="btn" data-act="notif">${S.notif ? 'Ton und Anzeige' : 'Erlauben'}</button>`);
   h += '<div class="sec-t">Updates</div>' + row('Version ' + esc(VER), UPD[update.state] + (update.state === 'loading' && update.pct ? ', ' + update.pct + ' %' : ''), update.state === 'ready' ? '<button class="btn solid" data-act="install">Neu starten</button>' : update.state === 'available' ? '<button class="btn solid" data-act="load">Laden</button>' : '<button class="btn" data-act="check">Jetzt suchen</button>');
   h += '<div class="sec-t">Info &amp; Hilfe</div>' + row('Neuigkeiten', '', '<button class="btn" data-act="news">Ansehen</button>') + row('Einführung', '', '<button class="btn" data-act="intro">Ansehen</button>') + row('Feedback', '', '<button class="btn" data-act="fb">Senden</button>') + row('Datenschutz', '', '<button class="btn" data-act="priv">Lesen</button>') + row('Verwendete Software', '', '<button class="btn" data-act="lic">Ansehen</button>');
@@ -640,6 +641,7 @@ $('#settings').addEventListener('click', e => {
     case 'news': return openNews(NEWS.slice(0, 6), 'Neuigkeiten');
     case 'intro': return openNews(INTRO, 'Einführung');
     case 'fb': return openFeedback();
+    case 'dbl': return openSheet('Doppelte Meldungen', DOUBLE);
     case 'priv': return openSheet('Datenschutz', PRIVACY);
     case 'lic': return openSheet('Verwendete Software', LICENSES);
   }
@@ -651,6 +653,7 @@ window.onUpdate = r => {
 };
 $('#updateBar').addEventListener('click', e => { const b = e.target.closest('[data-u]'); if (b) b.dataset.u === 'i' ? N.installUpdate() : N.loadUpdate(); });
 const PRIVACY = '<div class="ds"><h4>Kurz gesagt</h4><ul><li>Keine Werbung, kein Tracking, keine Analyse.</li><li>Alle Nachrichten und Bilder liegen auf eurem Home Assistant. Wer dort Administrator ist, könnte sie lesen.</li></ul><h4>Was das Handy verlässt</h4><ul><li>Nachrichten, Bilder und dein Anzeigename gehen an euren Home Assistant.</li><li>Für Push bekommt Google (Firebase) eine Geräte-Kennung und das Signal „neue Nachricht“ mit einer Zufallsnummer und der Nummer des Chats. Den Text holt die App danach direkt von eurem Home Assistant.</li><li>Google Play liefert die Updates.</li></ul><h4>Auf dem Handy</h4><ul><li>Die letzten Nachrichten, damit du sie ohne Netz lesen kannst, und dein Zugang, verschlüsselt. Beim Abmelden wird beides entfernt.</li><li>Fotos werden vor dem Senden verkleinert. Ort und Kameradaten werden dabei entfernt.</li></ul></div>';
+const DOUBLE = '<div class="ds"><p>Ist auf dem Handy auch die Home-Assistant-App installiert, meldet sie neue Nachrichten ebenfalls. So schaltest du das dort ab:</p><ul><li>Öffne die Android-Einstellungen, dann „Apps“, dann „Home Assistant“.</li><li>Tippe auf „Benachrichtigungen“ und dann auf die Kategorien.</li><li>Schalte „Chat“ aus. Andere Meldungen von Home Assistant kommen weiter an.</li></ul></div>';
 const LICENSES = '<div class="ds"><ul><li>HA Chat von uh-si, MIT-Lizenz (läuft in Home Assistant)</li><li>Firebase Cloud Messaging und AndroidX, Apache-Lizenz 2.0</li><li>Google Play In-App Updates, Play Core Software Development Kit Terms of Service</li><li>Schrift Manrope, SIL Open Font License 1.1</li></ul></div>';
 
 /* ---------- Anmelden und Abmelden ---------- */
@@ -704,6 +707,7 @@ const INTRO = [
   {art: 'feedback', t: 'Halten für mehr', p: 'Halte eine Nachricht gedrückt, um zu antworten, zu reagieren, zu bearbeiten oder zu löschen. Dein Feedback ist unten nur einen Tipp entfernt.'}
 ];
 const NEWS = [
+  {v: '1.1', art: 'hello', t: 'Hilfe bei doppelten Meldungen', p: 'In den Einstellungen steht jetzt, wie du doppelte Meldungen abschaltest, wenn auch die Home-Assistant-App installiert ist.'},
   {v: '1.0', art: 'hello', t: 'PlauderWerk ist da', p: 'Der Chat für euer Zuhause: Einzel- und Gruppenchats, Fotos, Reaktionen, Meldungen vom Haus.'}
 ];
 const vNum = v => String(v || '0').split('.').reduce((a, x, i) => a + (+x || 0) / Math.pow(100, i), 0);
