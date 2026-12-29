@@ -5,7 +5,9 @@
   if (window.__pwFenster) return;
   window.__pwFenster = true;
   const PARAM = 'fenster', KEY = 'pw_fenster', NAME = 'plauderwerk-chat';
-  const ICON = 'data:image/png;base64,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';
+  const ICON = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192"><path d="M0 0h192v192H0z"/>'
+    + '<g fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"><path d="M96 40 45 84v41q0 11 11 11h12v19l21-19h47q11 0 11-11V84z"/>'
+    + '<path d="M80 91v7M112 91v7M83 113q13 10 26 0"/></g><circle cx="131" cy="49" r="8" fill="#f1b74e"/></svg>');
   /* Merker je Fenster: Home Assistant entfernt den Zusatz in der Adresse beim Weiterklicken */
   let own = new URLSearchParams(location.search).has(PARAM);
   try { if (own) sessionStorage.setItem(KEY, '1'); else own = sessionStorage.getItem(KEY) === '1'; } catch (e) { /* Speicher gesperrt */ }
@@ -44,7 +46,7 @@
     link.dataset.pwAlt ||= link.getAttribute('href');
     const href = on ? 'data:application/manifest+json,' + encodeURIComponent(JSON.stringify({
       id: address(path), start_url: address(path), scope: location.origin + '/', name: 'PlauderWerk', short_name: 'PlauderWerk', lang: 'de',
-      display: 'standalone', background_color: '#ffffff', icons: [{src: ICON, sizes: '192x192', type: 'image/png', purpose: 'any'}]
+      display: 'standalone', background_color: '#ffffff', icons: [{src: ICON, sizes: 'any', type: 'image/svg+xml', purpose: 'any'}]
     })) : link.dataset.pwAlt;
     if (link.getAttribute('href') !== href) link.setAttribute('href', href);
   };
