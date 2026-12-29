@@ -664,10 +664,108 @@ function renderSettings() {
   if (quiet) h += row('Ruhezeit', quietText(), '<button class="btn" data-act="quiet">Einstellen</button>');
   h += row('Meldungen kommen doppelt?', 'Das liegt meist an der Home-Assistant-App', '<button class="btn" data-act="dbl">Hilfe</button>');
   h += row('Erlaubnis', S.notif ? 'Erteilt' : 'Android blockiert Meldungen von PlauderWerk', `<button class="btn" data-act="notif">${S.notif ? 'Ton und Anzeige' : 'Erlauben'}</button>`);
+  h += '<div class="sec-t">Darstellung</div>' + row('Hintergrund', bgText(), '<button class="btn" data-act="bg">Ändern</button>');
   h += '<div class="sec-t">Updates</div>' + row('Version ' + esc(VER), UPD[update.state] + (update.state === 'loading' && update.pct ? ', ' + update.pct + ' %' : ''), update.state === 'ready' ? '<button class="btn solid" data-act="install">Neu starten</button>' : update.state === 'available' ? '<button class="btn solid" data-act="load">Laden</button>' : '<button class="btn" data-act="check">Jetzt suchen</button>');
   h += '<div class="sec-t">Info &amp; Hilfe</div>' + row('Neuigkeiten', '', '<button class="btn" data-act="news">Ansehen</button>') + row('Einführung', '', '<button class="btn" data-act="intro">Ansehen</button>') + row('Feedback', '', '<button class="btn" data-act="fb">Senden</button>') + row('Datenschutz', '', '<button class="btn" data-act="priv">Lesen</button>') + row('Verwendete Software', '', '<button class="btn" data-act="lic">Ansehen</button>');
   $('#settings').innerHTML = h + `<div class="foot">PlauderWerk ${esc(VER)}<br>${esc(N.deviceInfo())}</div>`;
 }
+/* ---------- Hintergrund ---------- */
+/* where: chat, list (Startseite), all oder two. Nur bei two hat die Startseite eigene Werte. */
+const BG0 = {mode: 'off', tpl: 'nacht', col: '#14213d', mot: 'plauder', photo: '', dim: {tpl: 0, mix: 0, pic: 30}, blur: 0};
+const bgFresh = () => ({where: 'all', cfg: {chat: JSON.parse(JSON.stringify(BG0)), list: null}});
+let bg = LS.get('bg', null) || bgFresh(), bgPage = 'chat';
+const bgKey = p => bg.where === 'two' ? p : 'chat', bgCfg = p => bg.cfg[bgKey(p)];
+const bgSave = () => LS.set('bg', bg);
+const bgUri = s => 'url("data:image/svg+xml,' + encodeURIComponent(s).replace(/'/g, '%27') + '")';
+const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+const mix = (a, b, f) => '#' + rgb(a).map((v, i) => Math.round(v + (rgb(b)[i] - v) * f).toString(16).padStart(2, '0')).join('');
+const hsl = (h, s, l) => '#' + [0, 8, 4].map(n => { const k = (n + h / 30) % 12; return Math.round(255 * (l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1)))).toString(16).padStart(2, '0'); }).join('');
+function hueLight(c) { const [r, g, b] = rgb(c).map(v => v / 255), M = Math.max(r, g, b), m = Math.min(r, g, b), d = M - m; return [d ? Math.round(60 * (M === r ? (g - b) / d + 6 : M === g ? (b - r) / d + 2 : (r - g) / d + 4)) % 360 : 0, Math.round((M + m) * 50)]; }
+const photoUrls = new Map();
+function photoUrl(id) {
+  if (!id) return '';
+  if (!photoUrls.has(id)) {
+    let u = '';
+    try { const d = N.bgImage(id); if (d) { const x = atob(d.slice(d.indexOf(',') + 1)), a = new Uint8Array(x.length); for (let i = 0; i < x.length; i++) a[i] = x.charCodeAt(i); u = URL.createObjectURL(new Blob([a], {type: 'image/jpeg'})); } } catch (e) {}
+    photoUrls.set(id, u);
+  }
+  return photoUrls.get(id);
+}
+const svgUris = new Map();
+function svgUri(k, make) { if (!svgUris.has(k)) svgUris.set(k, bgUri(make())); return svgUris.get(k); }
+/* Aussehen einer Seite (chat oder list). null heißt: schwarz wie bisher. */
+function bgLook(page, always) {
+  if (!always && bg.where !== 'all' && bg.where !== 'two' && bg.where !== page) return null;
+  const c = bgCfg(page), o = {dim: c.dim[c.mode] || 0, blur: 0, bar: '#141414', bin: '#242424', out: '#ffffff', ac: '#e8b04b'};
+  if (c.mode === 'tpl') { const t = BG.THEMES.find(x => x.id === c.tpl) || BG.THEMES[0], h = page === 'list' && t.home; return Object.assign(o, {img: svgUri(t.id + (h ? '-h' : ''), () => h || t.svg), bar: t.bar, bin: t.bin, out: t.out, ac: t.ac}); }
+  if (c.mode === 'mix') { if (svgUris.size > 40) svgUris.clear(); return Object.assign(o, {img: svgUri(c.col + c.mot, () => BG.wrap(c.col, c.mot ? BG.MOTIFS[c.mot](c.mot === 'sterne' ? '#ffffff' : mix(c.col, '#ffffff', .2)) : '')), bar: mix(c.col, '#000000', .35), bin: mix(c.col, '#ffffff', .13)}); }
+  if (c.mode === 'pic') { const u = photoUrl(c.photo); return u ? Object.assign(o, {img: `url("${u}")`, blur: c.blur, foto: true}) : null; }
+  return null;
+}
+function bgPaint(layer, host, l, scale) {
+  layer.hidden = !l; host.classList.toggle('bg', !!l); host.classList.toggle('foto', !!(l && l.foto)); layer.classList.toggle('foto', !!(l && l.foto));
+  const v = l ? {'--bar': l.bar + 'd9', '--bar7': l.bar + 'b3', '--bin': l.bin, '--bout': l.out, '--warm': l.ac} : {};
+  for (const k of ['--bar', '--bar7', '--bin', '--bout', '--warm']) v[k] ? host.style.setProperty(k, v[k]) : host.style.removeProperty(k);
+  if (!l) return;
+  const [i, b] = layer.children, r = l.blur * (scale || 1);
+  if (layer.bgImg !== l.img) { layer.bgImg = l.img; i.style.backgroundImage = l.img; }
+  i.style.filter = r ? `blur(${r}px)` : ''; i.style.inset = r ? -2 * r + 'px' : ''; b.style.opacity = l.dim / 100;
+}
+function applyBg() { bgPaint($('#bgHome'), $('#app'), view === 'chats' ? bgLook('list') : null); bgPaint($('#bgChat'), $('#chat'), bgLook('chat')); }
+function bgTidy(old) { for (const id of old) if (id && ![bg.cfg.chat, bg.cfg.list].some(c => c && c.photo === id)) { const u = photoUrls.get(id); if (u) URL.revokeObjectURL(u); photoUrls.delete(id); N.dropBg(id); } }
+const bgPhotos = () => [bg.cfg.chat, bg.cfg.list].map(c => c && c.photo);
+function bgReset() { const old = bgPhotos(); bg = bgFresh(); bgTidy(old); applyBg(); }
+const MOTS = [['', 'Ohne'], ['plauder', 'Zuhause'], ['punkte', 'Punkte'], ['wellen', 'Wellen'], ['sterne', 'Sterne'], ['huegel', 'Hügel']];
+const COLS = ['#141414', '#14213d', '#123c3a', '#23402a', '#4a2036', '#5a2b1c', '#38285e', '#3b3f46'];
+const bgName = c => c.mode === 'tpl' ? (BG.THEMES.find(t => t.id === c.tpl) || BG.THEMES[0]).name : c.mode === 'mix' ? 'Selbst gestaltet' : c.mode === 'pic' && c.photo ? 'Eigenes Foto' : 'Schwarz';
+function bgText() { const c = bg.cfg.chat; return bg.where === 'two' ? `Chats: ${bgName(c)}, Startseite: ${bgName(bg.cfg.list)}` : bgName(c) + (bgName(c) === 'Schwarz' ? '' : {chat: ', nur in Chats', list: ', nur auf der Startseite', all: ', in Chats und auf der Startseite'}[bg.where]); }
+function miniPaint() {
+  $$('.mini').forEach(m => {
+    const p = m.dataset.pg, ph = m.querySelector('.ph'), l = bgLook(p); bgPaint(ph.querySelector('.bgl'), ph, l, .27);
+    const c = l || {bar: '#000000', bin: '#161616', out: '#ffffff', ac: '#e8b04b'}, u = (s, k, cl) => `<u class="${cl || ''}" style="${s};background:${k}"></u>`;
+    ph.querySelector('.in').innerHTML = u('', c.bar + 'd9', 'h') + u('', c.bar + 'd9', 'f') + (p === 'chat' ? u('left:8px;top:96px;width:52px;height:17px', c.bin) + u('right:8px;top:119px;width:62px;height:24px', c.out) + u('left:8px;top:149px;width:44px;height:17px', c.bin)
+      : u('left:10px;top:36px;width:18px;height:18px;border-radius:50%;border:1px solid #fff', 'none') + u('left:36px;top:38px;width:48px;height:4px', '#fff') + u('left:36px;top:47px;width:30px;height:3px', '#ccc') + u('left:0;right:0;top:64px;height:46px;border-radius:0', c.bar + 'b3') + [70, 93].map(y => u(`left:10px;top:${y}px;width:11px;height:11px;border-radius:50%;border:1px solid #aaa`, 'none') + u(`left:28px;top:${y + 1}px;width:34px;height:3px`, '#fff') + u(`left:28px;top:${y + 7}px;width:48px;height:2px`, '#bbb')).join('') + u('right:9px;top:72px;width:8px;height:8px;border-radius:50%', c.ac));
+  });
+}
+function bgBody() {
+  const two = bg.where === 'two', c = bgCfg(bgPage), [hu, li] = hueLight(c.col), chip = (k, v, on, t) => `<button class="chip${on ? ' on' : ''}" data-${k}="${v}">${t}</button>`;
+  const rg = (k, t, min, max, v, unit) => `<label class="rg">${t}<input type="range" data-r="${k}" min="${min}" max="${max}" value="${v}"><output>${unit === null ? '' : v + unit}</output></label>`;
+  let h = '<div class="minis">' + [['chat', 'Chats'], ['list', 'Startseite']].map(([p, t]) => `<button class="mini${two && p === bgPage ? ' on' : ''}" data-pg="${p}"><span class="ph"><span class="bgl"><i></i><b></b></span><span class="in"></span></span>${t}</button>`).join('') + '</div>';
+  h += '<div class="fb-l">Wo soll er zu sehen sein?</div><div class="chips">' + [['chat', 'Nur in Chats'], ['list', 'Nur auf der Startseite'], ['all', 'Überall gleich'], ['two', 'Je Seite ein eigener']].map(([k, t]) => chip('w', k, bg.where === k, t)).join('') + '</div>';
+  if (two) h += '<div class="fb-l">Welche Seite stellst du gerade ein?</div><div class="chips">' + chip('p', 'chat', bgPage === 'chat', 'Chats') + chip('p', 'list', bgPage === 'list', 'Startseite') + '</div>';
+  h += '<div class="fb-l">Hintergrund</div><div class="chips">' + [['off', 'Schwarz'], ['tpl', 'Vorlagen'], ['mix', 'Selbst gestalten'], ['pic', 'Eigenes Foto']].map(([k, t]) => chip('m', k, c.mode === k, t)).join('') + '</div>';
+  if (c.mode === 'tpl') h += '<div class="tiles">' + BG.THEMES.map(t => `<button class="tile${t.id === c.tpl ? ' on' : ''}" data-t="${t.id}"><i style='background-image:${svgUri(t.id, () => t.svg)}'></i>${t.name}</button>`).join('') + '</div>';
+  if (c.mode === 'mix') h += '<div class="fb-l">Farbe</div><div class="cols">' + COLS.map((x, i) => `<button class="${x === c.col ? 'on' : ''}" data-c="${x}" style="background:${x}" aria-label="Farbe ${i + 1}"></button>`).join('') + '</div>' + rg('hue', 'Farbton', 0, 359, hu, null) + rg('light', 'Helligkeit', 6, 24, Math.max(6, Math.min(24, li)), null) + '<div class="fb-l">Muster</div><div class="chips">' + MOTS.map(([k, t]) => chip('k', k, k === c.mot, t)).join('') + '</div>';
+  if (c.mode === 'pic') h += `<button class="btn solid wide" data-foto="1">${c.photo ? 'Anderes Foto auswählen' : 'Foto auswählen'}</button><p>Das Foto bleibt auf diesem Handy.</p>`;
+  if (c.mode !== 'off') h += '<div style="margin-top:12px">' + rg('dim', 'Abdunkeln', 0, 70, c.dim[c.mode], ' %') + (c.mode === 'pic' ? rg('blur', 'Weichzeichnen', 0, 20, c.blur, '') : '') + '</div>';
+  $('#bgSheet').innerHTML = h; miniPaint();
+}
+function bgChanged() { bgSave(); applyBg(); if ($('#bgSheet')) bgBody(); if (view === 'set') renderSettings(); }
+function bgSheet() {
+  bgPage = 'chat';
+  openSheet('Hintergrund', '<div id="bgSheet"></div>', t => {
+    const b = t.closest('button'); if (!b) return; const d = b.dataset, c = bgCfg(bgPage);
+    if (d.w) { bg.where = d.w; if (d.w === 'two' && !bg.cfg.list) bg.cfg.list = JSON.parse(JSON.stringify(bg.cfg.chat)); if (d.w !== 'two') bgPage = 'chat'; }
+    else if (d.pg) { if (bg.where !== 'two') return; bgPage = d.pg; }
+    else if (d.p) bgPage = d.p; else if (d.m) c.mode = d.m; else if (d.t) c.tpl = d.t; else if (d.c) c.col = d.c; else if ('k' in d) c.mot = d.k;
+    else if (d.foto) return N.pickBg(bgKey(bgPage)); else return;
+    bgChanged();
+  });
+  bgBody();
+}
+$('#sheetBody').addEventListener('input', e => {
+  const k = e.target.dataset.r; if (!k) return; const c = bgCfg(bgPage), v = +e.target.value, o = e.target.nextElementSibling;
+  if (k === 'dim') { c.dim[c.mode] = v; o.textContent = v + ' %'; } else if (k === 'blur') { c.blur = v; o.textContent = v; }
+  else { c.col = hsl(+$('[data-r=hue]').value, .45, +$('[data-r=light]').value / 100); $$('.cols button').forEach(b => b.classList.remove('on')); }
+  miniPaint(); applyBg();
+});
+$('#sheetBody').addEventListener('change', e => { if (e.target.dataset.r) { bgSave(); if (view === 'set') renderSettings(); } });
+window.onBg = r => {
+  if (r.error) return toast(r.error);
+  const c = bg.cfg[r.page]; if (!S.loggedIn || !c) return N.dropBg(r.id);
+  const old = bgPhotos(); c.photo = r.id; c.mode = 'pic'; bgTidy(old); bgChanged();
+};
+
 /* ---------- Ruhezeit ---------- */
 const quietNow = () => quiet.mode === 'on' ? quiet : quiet.mode === 'default' && quiet.default.enabled ? quiet.default : null;
 function quietText() { const q = quietNow(); return q ? `Täglich von ${esc(q.start)} bis ${esc(q.end)} Uhr keine Meldungen` : 'Aus, Meldungen kommen rund um die Uhr'; }
@@ -701,6 +799,7 @@ $('#settings').addEventListener('click', e => {
     case 'intro': return openNews(INTRO, 'Einführung');
     case 'fb': return openFeedback();
     case 'quiet': return quietSheet();
+    case 'bg': return bgSheet();
     case 'dbl': return openSheet('Doppelte Meldungen', DOUBLE);
     case 'priv': return openSheet('Datenschutz', PRIVACY);
     case 'lic': return openSheet('Verwendete Software', LICENSES);
@@ -712,7 +811,7 @@ window.onUpdate = r => {
   if (view === 'set') renderSettings();
 };
 $('#updateBar').addEventListener('click', e => { const b = e.target.closest('[data-u]'); if (b) b.dataset.u === 'i' ? N.installUpdate() : N.loadUpdate(); });
-const PRIVACY = '<div class="ds"><h4>Kurz gesagt</h4><ul><li>Keine Werbung, kein Tracking, keine Analyse.</li><li>Alle Nachrichten und Bilder liegen auf eurem Home Assistant. Wer dort Administrator ist, könnte sie lesen.</li></ul><h4>Was das Handy verlässt</h4><ul><li>Nachrichten, Bilder und dein Anzeigename gehen an euren Home Assistant.</li><li>Für Push bekommt Google (Firebase) eine Geräte-Kennung und das Signal „neue Nachricht“ mit einer Zufallsnummer und der Nummer des Chats. Den Text holt die App danach direkt von eurem Home Assistant.</li><li>Google Play liefert die Updates.</li></ul><h4>Auf dem Handy</h4><ul><li>Die letzten Nachrichten, damit du sie ohne Netz lesen kannst, und dein Zugang, verschlüsselt. Beim Abmelden wird beides entfernt.</li><li>Fotos werden vor dem Senden verkleinert. Ort und Kameradaten werden dabei entfernt.</li></ul></div>';
+const PRIVACY = '<div class="ds"><h4>Kurz gesagt</h4><ul><li>Keine Werbung, kein Tracking, keine Analyse.</li><li>Alle Nachrichten und Bilder liegen auf eurem Home Assistant. Wer dort Administrator ist, könnte sie lesen.</li></ul><h4>Was das Handy verlässt</h4><ul><li>Nachrichten, Bilder und dein Anzeigename gehen an euren Home Assistant.</li><li>Für Push bekommt Google (Firebase) eine Geräte-Kennung und das Signal „neue Nachricht“ mit einer Zufallsnummer und der Nummer des Chats. Den Text holt die App danach direkt von eurem Home Assistant.</li><li>Google Play liefert die Updates.</li></ul><h4>Auf dem Handy</h4><ul><li>Die letzten Nachrichten, damit du sie ohne Netz lesen kannst, und dein Zugang, verschlüsselt. Beim Abmelden wird beides entfernt.</li><li>Fotos werden vor dem Senden verkleinert. Ort und Kameradaten werden dabei entfernt.</li><li>Ein eigenes Hintergrundbild bleibt auf dem Handy und wird beim Abmelden gelöscht.</li></ul></div>';
 const DOUBLE = '<div class="ds"><p>Ist auf dem Handy auch die Home-Assistant-App installiert, meldet sie neue Nachrichten ebenfalls. So schaltest du das dort ab:</p><ul><li>Öffne die Android-Einstellungen, dann „Apps“, dann „Home Assistant“.</li><li>Tippe auf „Benachrichtigungen“ und dann auf die Kategorien.</li><li>Schalte „Chat“ aus. Andere Meldungen von Home Assistant kommen weiter an.</li></ul></div>';
 const LICENSES = '<div class="ds"><ul><li>HA Chat von uh-si, MIT-Lizenz (läuft in Home Assistant)</li><li>Firebase Cloud Messaging und AndroidX, Apache-Lizenz 2.0</li><li>Google Play In-App Updates, Play Core Software Development Kit Terms of Service</li><li>Schrift Manrope, SIL Open Font License 1.1</li></ul></div>';
 
@@ -732,7 +831,7 @@ window.onLogin = r => {
   S = JSON.parse(N.state()); blocked = ''; retry = 0; everOnline = false; $('#login').hidden = true; $('#app').hidden = false; show('chats'); renderAll(); connect();
   if (!S.notif) N.requestNotif();
 };
-function wipeCache() { Object.keys(localStorage).filter(k => k.startsWith('pw_') && !['pw_newsSeen'].includes(k)).forEach(k => localStorage.removeItem(k)); outbox.forEach(o => o.file && N.dropFile(o.file.id)); convs = []; outbox = []; users = []; msgs.clear(); more.clear(); drafts.clear(); }
+function wipeCache() { Object.keys(localStorage).filter(k => k.startsWith('pw_') && !['pw_newsSeen'].includes(k)).forEach(k => localStorage.removeItem(k)); outbox.forEach(o => o.file && N.dropFile(o.file.id)); convs = []; outbox = []; users = []; msgs.clear(); more.clear(); drafts.clear(); bgReset(); }
 async function logout() {
   if (S.webhook && online) try { await call('plauderwerk/unregister', {webhook_id: S.webhook}, 6000); } catch (e) {}
   S.loggedIn = false; const s = ws; ws = null; online = false; clearTimeout(retryT); clearInterval(pingT); if (s) s.close();
@@ -744,13 +843,14 @@ function show(v) {
   if (v === 'fb') return openFeedback();
   if (v === 'house') { const h = convs.filter(c => c.is_system).sort((a, b) => (b.unread > 0) - (a.unread > 0) || a.personal - b.personal)[0]; return h ? openChat(h.id) : toast('Der Haus-Kanal erscheint, sobald die Verbindung steht.'); }
   view = v; $$('.view').forEach(e => e.classList.toggle('active', e.id === 'v-' + v)); $$('#nav button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
-  if (v === 'set') renderSettings(); else renderList();
+  applyBg(); if (v === 'set') renderSettings(); else renderList();
 }
 $('#nav').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b) show(b.dataset.v); });
 
 /* ---------- Einführung & Neuigkeiten (Vollbild beim Öffnen) ---------- */
 const HOUSEPATH = 'M16 44 48 16l32 28v24a8 8 0 0 1-8 8H44L30 88V76h-6a8 8 0 0 1-8-8z';
 const ART = {
+  bild: '<svg viewBox="0 0 200 200"><rect x="58" y="24" width="84" height="152" rx="16"/><path class="m" d="M58 138l26-30 20 22 14-14 24 26"/><path class="a" d="M70 152h34M96 164h34"/><circle class="fa pulse" cx="114" cy="66" r="8"/></svg>',
   hello: `<svg viewBox="0 0 96 96"><g class="float"><path d="${HOUSEPATH}"/><path d="M38 48v5M58 48v5M40 62c5 4 11 4 16 0"/><circle class="fa pulse" cx="70" cy="22" r="4"/></g></svg>`,
   home: '<svg viewBox="0 0 200 200"><path d="M40 96l60-50 60 50v60H40z"/><path class="m" d="M66 104h50M66 122h34"/><path class="a" d="M84 104h48a8 8 0 0 1 8 8v14a8 8 0 0 1-8 8h-26l-12 12v-12"/><circle class="fa pulse" cx="146" cy="66" r="5"/></svg>',
   push: '<svg viewBox="0 0 200 200"><rect x="62" y="26" width="76" height="148" rx="14"/><path class="m" d="M88 38h24"/><g class="float"><rect x="44" y="70" width="112" height="44" rx="12" style="fill:#000"/><path class="m" d="M76 86h62M76 98h40"/><circle class="fa" cx="60" cy="92" r="5"/></g></svg>',
@@ -767,6 +867,7 @@ const INTRO = [
   {art: 'feedback', t: 'Halten für mehr', p: 'Halte eine Nachricht gedrückt, um zu antworten, zu reagieren, zu bearbeiten oder zu löschen. Dein Feedback ist unten nur einen Tipp entfernt.'}
 ];
 const NEWS = [
+  {v: '1.5', art: 'bild', t: 'Dein eigener Hintergrund', p: 'In den Einstellungen unter Darstellung wählst du aus sechs Vorlagen, mischst Farbe und Muster selbst oder nimmst ein eigenes Foto. Chats und Startseite können je einen eigenen Hintergrund haben.'},
   {v: '1.4', art: 'push', t: 'Ruhezeit für Meldungen', p: 'In den Einstellungen legst du fest, von wann bis wann keine Meldungen kommen. Das gilt auf dem Handy und im Browser. Danach bekommst du eine Zusammenfassung.'},
   {v: '1.3', art: 'home', t: 'Chats und Gruppen löschen', p: 'Halte einen Chat in der Liste gedrückt oder tippe im Chat oben auf den Namen. Du kannst ihn nur für dich oder für alle löschen.'},
   {v: '1.2', art: 'home', t: 'Passt jetzt auf den Bildschirm', p: 'Eine lange Adresse in den Einstellungen machte die Seite zu breit. Sie bricht jetzt um, und nichts lässt sich mehr seitlich verschieben.'},
@@ -878,6 +979,7 @@ window.onNet = () => { if (!online && !connecting) { retry = 0; connect(); } };
 
 /* ---------- Start ---------- */
 (() => {
+  applyBg();
   if (S.loggedIn) { $('#app').hidden = false; renderAll(); connect(); } else renderLogin('');
   const sp = $('#splash'); let done = false;
   const hide = () => { if (done) return; done = true; sp.classList.add('out'); setTimeout(() => { sp.remove(); if (!pendingChat && !cur) maybeShowNews(); }, 300); };

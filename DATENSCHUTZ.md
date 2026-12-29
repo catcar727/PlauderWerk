@@ -14,6 +14,7 @@ Stand: 29. Dezember 2026 · gilt für die Android-App PlauderWerk (de.hitzler.pl
 ## Auf dem Gerät gespeichert
 - Dein Zugang zu Home Assistant, verschlüsselt. Dein Passwort speichert die App nicht.
 - Die letzten Nachrichten und noch nicht gesendete Nachrichten und Dateien.
+- Ein eigenes Hintergrundbild, falls du eines auswählst. Es wird nicht übertragen.
 
 Beim Abmelden entfernt die App diese Daten. Der Verlauf in Home Assistant bleibt bestehen und wird dort verwaltet.
 

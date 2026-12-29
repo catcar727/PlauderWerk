@@ -55,7 +55,7 @@ import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
     static volatile boolean visible;
-    private static final int REQ_LOGIN = 1, REQ_PICK = 2, REQ_CAMERA = 3, REQ_NOTIF = 4;
+    private static final int REQ_LOGIN = 1, REQ_PICK = 2, REQ_CAMERA = 3, REQ_NOTIF = 4, REQ_BG = 5;
 
     private final Handler h = new Handler(Looper.getMainLooper());
     private final ExecutorService io = Executors.newFixedThreadPool(3), uploads = Executors.newSingleThreadExecutor();
@@ -64,7 +64,9 @@ public class MainActivity extends Activity {
     private boolean ready;
     private Api api;
     private Outbox outbox;
+    private Backdrop backdrop;
     private Uri photo;
+    private String bgPage = "chat";
     private AppUpdateManager updates;
     private AppUpdateInfo updateInfo;
     private ConnectivityManager.NetworkCallback net;
@@ -84,6 +86,8 @@ public class MainActivity extends Activity {
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         api = new Api(this);
         outbox = new Outbox(this);
+        backdrop = new Backdrop(this);
+        if (b != null) bgPage = b.getString("bgPage", "chat");
         if (b != null && b.getString("photo") != null) photo = Uri.parse(b.getString("photo"));
         WebView.setWebContentsDebuggingEnabled((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0);
         web = new WebView(this);
@@ -147,7 +151,7 @@ public class MainActivity extends Activity {
     public void onBackPressed() { back(); }
 
     @Override
-    protected void onSaveInstanceState(Bundle b) { super.onSaveInstanceState(b); if (photo != null) b.putString("photo", photo.toString()); }
+    protected void onSaveInstanceState(Bundle b) { super.onSaveInstanceState(b); if (photo != null) b.putString("photo", photo.toString()); b.putString("bgPage", bgPage); }
 
     @Override
     protected void onResume() {
@@ -228,6 +232,13 @@ public class MainActivity extends Activity {
             if (c != null) for (int i = 0; i < c.getItemCount(); i++) l.add(c.getItemAt(i).getUri());
             else if (d.getData() != null) l.add(d.getData());
             take(l, r -> "onPicked(" + r + ")");
+        } else if (req == REQ_BG && res == RESULT_OK && d != null && d.getData() != null) {
+            Uri u = d.getData();
+            String p = JSONObject.quote(bgPage);
+            io.execute(() -> {
+                try { js("onBg({page:" + p + ",id:" + JSONObject.quote(backdrop.add(u)) + "})"); }
+                catch (Exception e) { js("onBg({error:" + JSONObject.quote(e.getMessage()) + "})"); }
+            });
         } else if (req == REQ_CAMERA && res == RESULT_OK && photo != null) {
             take(List.of(photo), r -> { new File(getCacheDir(), "kamera/foto.jpg").delete(); return "onPicked(" + r + ")"; });
         }
@@ -332,6 +343,7 @@ public class MainActivity extends Activity {
             io.execute(() -> {
                 getSystemService(android.app.NotificationManager.class).cancelAll();
                 outbox.clear();
+                backdrop.clear();
                 try { FirebaseMessaging.getInstance().deleteToken(); } catch (Exception ignored) { }
                 api.logout();
             });
@@ -358,6 +370,18 @@ public class MainActivity extends Activity {
                 } catch (Exception e) { js("toast('Dafür fehlt eine passende App.')"); }
             });
         }
+
+        @JavascriptInterface public void pickBg(String page) {
+            h.post(() -> {
+                bgPage = "list".equals(page) ? "list" : "chat";
+                Intent i = Build.VERSION.SDK_INT >= 33 ? new Intent(MediaStore.ACTION_PICK_IMAGES) : new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE);
+                try { startActivityForResult(i.setType("image/*"), REQ_BG); } catch (Exception e) { js("toast('Dafür fehlt eine passende App.')"); }
+            });
+        }
+
+        @JavascriptInterface public String bgImage(String id) { return backdrop.data(id); }
+
+        @JavascriptInterface public void dropBg(String id) { backdrop.drop(id); }
 
         @JavascriptInterface public void upload(String id, int conv) {
             uploads.execute(() -> {

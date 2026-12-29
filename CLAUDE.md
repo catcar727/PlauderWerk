@@ -26,7 +26,7 @@ Der interne Test braucht keine Rückfrage. Eine öffentliche Version nur nach au
 ## Prüfen
 - `python3 dev/test_play_upload.py`: Upload-Skript gegen ein nachgebautes Google Play.
 - `dev/run_ha.sh`, `dev/setup_ha.py`, `dev/serve.py`: lokaler Test-Server mit Testbenutzern und Oberfläche im Browser.
-- `node dev/ui.test.js`: zwei Personen chatten. `dev/test_bridge.py` und `dev/test_browser.py`: Push aufs Handy und in den Browser. `node dev/loeschen.test.js`: Chats und Gruppen löschen. `node dev/ruhezeit.test.js`: Ruhezeit. `node dev/breite.test.js`: nichts ist breiter als der Bildschirm.
+- `node dev/ui.test.js`: zwei Personen chatten. `dev/test_bridge.py` und `dev/test_browser.py`: Push aufs Handy und in den Browser. `node dev/loeschen.test.js`: Chats und Gruppen löschen. `node dev/ruhezeit.test.js`: Ruhezeit. `node dev/hintergrund.test.js`: Hintergründe (braucht nur `dev/serve.py`). `node dev/breite.test.js`: nichts ist breiter als der Bildschirm.
 - `dev/test_bridge.py`: Push-Erweiterung. `dev/device_push.py`: Meldungen im Android-Emulator.
 
 ## Push-Erweiterung für Home Assistant
