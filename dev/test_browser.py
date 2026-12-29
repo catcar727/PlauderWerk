@@ -30,7 +30,7 @@ async def main():
         hid=[e for e in (await wa.cmd(type="config_entries/get"))["result"] if e["domain"]=="html5"][0]["entry_id"]; await post(f"/api/config/config_entries/entry/{hid}/reload",{}); await asyncio.sleep(1)
         reg=(await wa.cmd(type="config/entity_registry/list"))["result"]; E={n:next(e["entity_id"] for e in reg if e["platform"]=="html5" and e["entity_id"].startswith("notify.") and n in e["unique_id"]) for n in br}; print(E)
         async def options(d):
-            f=(await post("/api/config/config_entries/options/flow",{"handler":pw}))[1]; r=(await post("/api/config/config_entries/options/flow/"+f["flow_id"],d))[1]; await asyncio.sleep(1.5); return f,r
+            f=(await post("/api/config/config_entries/options/flow",{"handler":pw}))[1]; f=(await post("/api/config/config_entries/options/flow/"+f["flow_id"],{"next_step_id":"browsers"}))[1]; r=(await post("/api/config/config_entries/options/flow/"+f["flow_id"],d))[1]; await asyncio.sleep(1.5); return f,r
         async def devs(n): return [x for x in [d for d in (await wa.cmd(type="ha_chat/devices"))["result"] if d["name"]==n][0]["devices"] if x["os"]=="Browser"]
         f,r=await options({"Ben":[E["ben-pc"]],"Anna":[E["ben-pc"]]}); ok(r.get("errors")=={"base":"browser_twice"},"Ein Browser für zwei Personen wird abgelehnt: "+str([x["name"] for x in f["data_schema"]]))
         await options({"Ben":[E["ben-pc"],E["ben-laptop"]],"Anna":[E["anna-pc"]]}); d=await devs("Ben"); ok(len(d)==1 and d[0]["service"] and d[0]["push"],"HA Chat kennt Bens Browser: "+str(d))

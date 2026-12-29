@@ -14,11 +14,12 @@ from homeassistant.config_entries import (
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
-    EntitySelector, EntitySelectorConfig, FileSelector, FileSelectorConfig,
+    EntitySelector, EntitySelectorConfig, FileSelector, FileSelectorConfig, SelectSelector, SelectSelectorConfig,
 )
 
-from .const import CONF_BROWSERS, CONF_FIREBASE, CONF_SERVICE_ACCOUNT, DOMAIN
+from .const import CONF_BROWSERS, CONF_FILES_DIR, CONF_FIREBASE, CONF_SERVICE_ACCOUNT, DOMAIN
 from .fcm import FcmClient, FcmError, parse_files
+from .files import FilesError, check_dir, default_dir, suggest_dirs
 
 CONF_ACCOUNT_FILE = "account_file"
 CONF_SERVICES_FILE = "services_file"
@@ -45,8 +46,8 @@ class PlauderConfigFlow(ConfigFlow, domain=DOMAIN):
 
     @staticmethod
     @callback
-    def async_get_options_flow(config_entry: ConfigEntry) -> BrowserOptionsFlow:
-        return BrowserOptionsFlow()
+    def async_get_options_flow(config_entry: ConfigEntry) -> PlauderOptionsFlow:
+        return PlauderOptionsFlow()
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         errors: dict[str, str] = {}
@@ -74,8 +75,30 @@ class PlauderConfigFlow(ConfigFlow, domain=DOMAIN):
         return await self.async_step_user(user_input)
 
 
-class BrowserOptionsFlow(OptionsFlowWithReload):
-    """Welcher Browser gehört wem? Je Person ein Feld mit den Browsern aus HTML5 Push."""
+class PlauderOptionsFlow(OptionsFlowWithReload):
+    """Browser für Meldungen und Speicherort des Dateibereichs."""
+
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        return self.async_show_menu(step_id="init", menu_options=["browsers", "files"])
+
+    async def async_step_files(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Wo liegen die abgelegten Dateien?"""
+        run = self.hass.async_add_executor_job
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            try:
+                path = await run(check_dir, self.hass, user_input[CONF_FILES_DIR])
+            except FilesError as err:
+                errors["base"] = err.code
+            else:
+                return self.async_create_entry(data={**self.config_entry.options, CONF_FILES_DIR: path})
+        current = self.config_entry.options.get(CONF_FILES_DIR) or await run(default_dir, self.hass)
+        choices = list(dict.fromkeys([current, *await run(suggest_dirs, self.hass)]))
+        schema = vol.Schema({
+            vol.Required(CONF_FILES_DIR, default=(user_input or {}).get(CONF_FILES_DIR, current)):
+                SelectSelector(SelectSelectorConfig(options=choices, custom_value=True)),
+        })
+        return self.async_show_form(step_id="files", data_schema=schema, errors=errors)
 
     async def _people(self) -> dict[str, str]:
         """Anzeigename zu Benutzer. Benutzer ohne Person sind meist Dienste."""
@@ -87,7 +110,8 @@ class BrowserOptionsFlow(OptionsFlowWithReload):
                 people[name if name not in people else f"{name} ({user.id[:4]})"] = user.id
         return people
 
-    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+    async def async_step_browsers(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Welcher Browser gehört wem? Je Person ein Feld mit den Browsern aus HTML5 Push."""
         people = await self._people()
         if not people:
             return self.async_abort(reason="no_people")
@@ -97,7 +121,7 @@ class BrowserOptionsFlow(OptionsFlowWithReload):
             browsers = {uid: user_input[name] for name, uid in people.items() if user_input.get(name)}
             chosen = [b for group in browsers.values() for b in group]
             if len(chosen) == len(set(chosen)):
-                return self.async_create_entry(data={CONF_BROWSERS: browsers})
+                return self.async_create_entry(data={**self.config_entry.options, CONF_BROWSERS: browsers})
             errors["base"] = "browser_twice"
         field = EntitySelector(EntitySelectorConfig(integration="html5", domain="notify", multiple=True))
         schema = vol.Schema({
@@ -106,4 +130,4 @@ class BrowserOptionsFlow(OptionsFlowWithReload):
             }): field
             for name, uid in people.items()
         })
-        return self.async_show_form(step_id="init", data_schema=schema, errors=errors)
+        return self.async_show_form(step_id="browsers", data_schema=schema, errors=errors)
